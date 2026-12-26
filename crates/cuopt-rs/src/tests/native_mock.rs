@@ -32,6 +32,9 @@ struct Control {
     registrations: usize,
     unavailable: bool,
     termination: i32,
+    dual: f64,
+    reduced_cost: f64,
+    solved: Vec<MockProblem>,
 }
 thread_local! { static CONTROL: RefCell<Control> = RefCell::new(Control::default()); }
 
@@ -64,10 +67,21 @@ impl Default for MockSettings {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
 struct MockProblem {
     variables: usize,
     rows: usize,
+    sense: i32,
+    offset: f64,
     objective: Vec<f64>,
+    offsets: Vec<i32>,
+    indices: Vec<i32>,
+    values: Vec<f64>,
+    row_lower: Vec<f64>,
+    row_upper: Vec<f64>,
+    lower: Vec<f64>,
+    upper: Vec<f64>,
+    types: Vec<c_char>,
     is_mip: bool,
     has_quadratic: bool,
 }
@@ -133,29 +147,47 @@ unsafe extern "C" fn destroy_settings(pointer: *mut sys::cuOptSolverSettings) {
 unsafe extern "C" fn create_problem(
     rows: i32,
     variables: i32,
-    _sense: i32,
-    _offset: f64,
+    sense: i32,
+    offset: f64,
     objective: *const f64,
-    _offsets: *const i32,
-    _indices: *const i32,
-    _values: *const f64,
-    _row_lower: *const f64,
-    _row_upper: *const f64,
-    _lower: *const f64,
-    _upper: *const f64,
+    offsets: *const i32,
+    indices: *const i32,
+    values: *const f64,
+    row_lower: *const f64,
+    row_upper: *const f64,
+    lower: *const f64,
+    upper: *const f64,
     types: *const c_char,
     out: *mut sys::cuOptOptimizationProblem,
 ) -> i32 {
-    // SAFETY: validated model buffers have exactly variables entries and out is exclusive.
+    /// # Safety
+    /// `pointer` must point to `length` initialized values.
+    unsafe fn copy<T: Clone>(pointer: *const T, length: usize) -> Vec<T> {
+        // SAFETY: the caller supplies a readable buffer of this length.
+        unsafe { std::slice::from_raw_parts(pointer, length) }.to_vec()
+    }
+    let (rows, variables) = (rows as usize, variables as usize);
+
+    // SAFETY: validated model buffers have the lengths of the CSR data and out is exclusive.
     unsafe {
-        let objective = std::slice::from_raw_parts(objective, variables as usize).to_vec();
-        let is_mip =
-            std::slice::from_raw_parts(types, variables as usize).contains(&sys::CUOPT_INTEGER);
+        let offsets = copy(offsets, rows + 1);
+        let nonzeros = offsets[rows] as usize;
+        let types = copy(types, variables);
         *out = Box::into_raw(Box::new(MockProblem {
-            variables: variables as usize,
-            rows: rows as usize,
-            objective,
-            is_mip,
+            variables,
+            rows,
+            sense,
+            offset,
+            objective: copy(objective, variables),
+            offsets,
+            indices: copy(indices, nonzeros),
+            values: copy(values, nonzeros),
+            row_lower: copy(row_lower, rows),
+            row_upper: copy(row_upper, rows),
+            lower: copy(lower, variables),
+            upper: copy(upper, variables),
+            is_mip: types.contains(&sys::CUOPT_INTEGER),
+            types,
             has_quadratic: false,
         }))
         .cast();
@@ -190,6 +222,8 @@ unsafe extern "C" fn int_attribute(
         sys::CUOPT_ATTR_NUM_CONSTRAINTS | sys::CUOPT_ATTR_NUM_LINEAR_CONSTRAINTS => {
             problem.rows as i32
         }
+        sys::CUOPT_ATTR_NUM_NONZEROS => problem.values.len() as i32,
+        sys::CUOPT_ATTR_OBJECTIVE_SENSE => problem.sense,
         sys::CUOPT_ATTR_IS_MIP => i32::from(problem.is_mip),
         sys::CUOPT_ATTR_HAS_QUADRATIC_OBJECTIVE => i32::from(problem.has_quadratic),
         sys::CUOPT_ATTR_HAS_QUADRATIC_CONSTRAINTS => 0,
@@ -199,6 +233,76 @@ unsafe extern "C" fn int_attribute(
     // SAFETY: exclusive scalar output from wrapper.
     unsafe {
         *out = value;
+    }
+    0
+}
+
+unsafe extern "C" fn float_attribute(
+    problem: sys::cuOptOptimizationProblem,
+    selector: i32,
+    out: *mut f64,
+) -> i32 {
+    assert_eq!(selector, sys::CUOPT_ATTR_OBJECTIVE_OFFSET);
+    // SAFETY: live MockProblem and exclusive scalar output.
+    unsafe {
+        *out = (*problem.cast::<MockProblem>()).offset;
+    }
+    0
+}
+
+unsafe extern "C" fn float_array_attribute(
+    problem: sys::cuOptOptimizationProblem,
+    selector: i32,
+    out: *mut f64,
+    count: i32,
+) -> i32 {
+    // SAFETY: native calls use a live MockProblem.
+    let problem = unsafe { &*problem.cast::<MockProblem>() };
+    let values = match selector {
+        sys::CUOPT_ARRAY_ATTR_OBJECTIVE_COEFFICIENTS => &problem.objective,
+        sys::CUOPT_ARRAY_ATTR_VARIABLE_LOWER_BOUNDS => &problem.lower,
+        sys::CUOPT_ARRAY_ATTR_VARIABLE_UPPER_BOUNDS => &problem.upper,
+        sys::CUOPT_ARRAY_ATTR_CONSTRAINT_LOWER_BOUNDS => &problem.row_lower,
+        sys::CUOPT_ARRAY_ATTR_CONSTRAINT_UPPER_BOUNDS => &problem.row_upper,
+        _ => return 1,
+    };
+    assert_eq!(count as usize, values.len());
+    // SAFETY: the wrapper supplies count writable entries.
+    unsafe {
+        std::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len());
+    }
+    0
+}
+
+unsafe extern "C" fn char_array_attribute(
+    problem: sys::cuOptOptimizationProblem,
+    selector: i32,
+    out: *mut c_char,
+    count: i32,
+) -> i32 {
+    assert_eq!(selector, sys::CUOPT_ARRAY_ATTR_VARIABLE_TYPES);
+    // SAFETY: native calls use a live MockProblem.
+    let types = unsafe { &(*problem.cast::<MockProblem>()).types };
+    assert_eq!(count as usize, types.len());
+    // SAFETY: the wrapper supplies count writable entries.
+    unsafe {
+        std::ptr::copy_nonoverlapping(types.as_ptr(), out, types.len());
+    }
+    0
+}
+
+unsafe extern "C" fn constraint_matrix(
+    problem: sys::cuOptOptimizationProblem,
+    offsets: *mut i32,
+    indices: *mut i32,
+    values: *mut f64,
+) -> i32 {
+    // SAFETY: live MockProblem, and output buffers that have the lengths of its CSR data.
+    unsafe {
+        let problem = &*problem.cast::<MockProblem>();
+        std::ptr::copy_nonoverlapping(problem.offsets.as_ptr(), offsets, problem.offsets.len());
+        std::ptr::copy_nonoverlapping(problem.indices.as_ptr(), indices, problem.indices.len());
+        std::ptr::copy_nonoverlapping(problem.values.as_ptr(), values, problem.values.len());
     }
     0
 }
@@ -254,7 +358,11 @@ unsafe extern "C" fn solve(
             &mut *settings.cast::<MockSettings>(),
         )
     };
-    CONTROL.with(|control| control.borrow_mut().solves += 1);
+    CONTROL.with(|control| {
+        let mut control = control.borrow_mut();
+        control.solves += 1;
+        control.solved.push(problem.clone());
+    });
     if let Some((pointer, n)) = settings.initial {
         // SAFETY: Settings retains the registered initial buffer for its full lifetime.
         let initial = unsafe { std::slice::from_raw_parts(pointer, n) };
@@ -381,7 +489,7 @@ unsafe extern "C" fn dual(solution: sys::cuOptSolution, out: *mut f64) -> i32 {
     // SAFETY: output has the original constraint count recorded in this live solution.
     unsafe {
         for i in 0..(*solution.cast::<MockSolution>()).rows {
-            *out.add(i) = 0.0;
+            *out.add(i) = CONTROL.with(|c| c.borrow().dual);
         }
     }
 
@@ -393,7 +501,7 @@ unsafe extern "C" fn reduced_costs(solution: sys::cuOptSolution, out: *mut f64) 
     // SAFETY: the wrapper supplies a buffer matching this live solution's variable count.
     unsafe {
         for i in 0..(*solution.cast::<MockSolution>()).variables {
-            *out.add(i) = 0.0;
+            *out.add(i) = CONTROL.with(|c| c.borrow().reduced_cost);
         }
     }
 
@@ -601,6 +709,10 @@ fn table() -> sys::Api {
     api.cuOptSetQuadraticObjective = set_quadratic;
     api.cuOptDestroyProblem = destroy_problem;
     api.cuOptGetProblemIntAttribute = int_attribute;
+    api.cuOptGetProblemFloatAttribute = float_attribute;
+    api.cuOptGetProblemFloatArrayAttribute = float_array_attribute;
+    api.cuOptGetProblemCharArrayAttribute = char_array_attribute;
+    api.cuOptGetConstraintMatrixCSR = constraint_matrix;
     api.cuOptSetLogCallback = register_log;
     api.cuOptSetMIPGetSolutionCallback = register_incumbent;
     api.cuOptSetMIPSetSolutionCallback = register_inject;
@@ -1370,4 +1482,94 @@ fn certified_primal_views_validate_handles_and_outlive_native_objects() {
             .value(foreign.add_variable(Variable::continuous()).unwrap())
             .is_err()
     );
+}
+
+/// Maximize 3x + 5y + 7, with -1 <= x + 2y <= 4 and 1 <= x <= 9.
+fn maximization(x: Variable) -> (Model, VariableId, ConstraintId) {
+    let mut model = Model::new();
+    let x = model.add_variable(x.bounds(1.0, 9.0)).unwrap();
+    let y = model.add_variable(Variable::continuous()).unwrap();
+    model.maximize(3.0 * x + 5.0 * y + 7.0).unwrap();
+    let row = model
+        .add_constraint((x + 2.0 * y).between(-1.0, 4.0))
+        .unwrap();
+    (model, x, row)
+}
+
+fn last_solved_problem() -> MockProblem {
+    CONTROL.with(|c| c.borrow().solved.last().unwrap().clone())
+}
+
+#[test]
+fn duals_of_a_maximization_come_from_the_opposite_minimization() {
+    let context = context();
+    CONTROL.with(|c| {
+        let mut c = c.borrow_mut();
+        (c.dual, c.reduced_cost) = (-2.0, -4.0);
+    });
+    let (model, x, row) = maximization(Variable::continuous());
+    let mut problem = model.compile(&context).unwrap();
+    let mut options = SolverOptions::new();
+    options
+        .set(parameters::PRESOLVE, Presolve::Automatic)
+        .unwrap();
+
+    problem.solve(&options).unwrap();
+    let maximization = last_solved_problem();
+    assert_eq!(maximization.sense, sys::CUOPT_MAXIMIZE);
+    let minimization = MockProblem {
+        sense: sys::CUOPT_MINIMIZE,
+        offset: -7.0,
+        objective: vec![-3.0, -5.0],
+        ..maximization
+    };
+
+    let dual_only = SnapshotOptions {
+        dual: true,
+        ..SnapshotOptions::SCALARS
+    };
+    let reduced_costs_only = SnapshotOptions {
+        reduced_costs: true,
+        ..SnapshotOptions::SCALARS
+    };
+    for snapshot in [SnapshotOptions::ALL, dual_only, reduced_costs_only] {
+        let solution = problem.solve_with_snapshot(&options, snapshot).unwrap();
+        assert_eq!(last_solved_problem(), minimization);
+        // The mock library always gives the objective 3.
+        assert_eq!(solution.objective_value(), Some(-3.0));
+        assert_eq!(solution.dual_objective_value(), Some(-3.0));
+        let dual = solution.constraint_dual(row).unwrap();
+        assert_eq!(dual, snapshot.dual.then_some(2.0));
+        let reduced_costs = solution.reduced_costs();
+        let expected = snapshot.reduced_costs.then_some(&[4.0, 4.0][..]);
+        assert_eq!(reduced_costs, expected);
+        let value = solution.value(x).unwrap();
+        assert_eq!(value, snapshot.primal.then_some(1.0));
+    }
+    assert_eq!(problem.objective_sense().unwrap(), ObjectiveSense::Maximize);
+}
+
+#[test]
+fn a_maximization_without_the_presolve_defect_is_not_copied() {
+    let context = context();
+    for (variable, presolve, snapshot) in [
+        (
+            Variable::continuous(),
+            Presolve::Automatic,
+            SnapshotOptions::PRIMAL,
+        ),
+        (Variable::continuous(), Presolve::Off, SnapshotOptions::ALL),
+        (
+            Variable::integer(),
+            Presolve::Automatic,
+            SnapshotOptions::ALL,
+        ),
+    ] {
+        let mut problem = maximization(variable).0.compile(&context).unwrap();
+        let mut options = SolverOptions::new();
+        options.set(parameters::PRESOLVE, presolve).unwrap();
+        let solution = problem.solve_with_snapshot(&options, snapshot).unwrap();
+        assert_eq!(last_solved_problem().sense, sys::CUOPT_MAXIMIZE);
+        assert_eq!(solution.objective_value(), Some(3.0));
+    }
 }
