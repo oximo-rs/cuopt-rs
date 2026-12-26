@@ -7,6 +7,8 @@ use std::{ffi::NulError, fmt};
 #[non_exhaustive]
 pub enum Error {
     InvalidInput(String),
+    /// The solution does not contain this result. The text gives the reason.
+    Unavailable(String),
     Api {
         operation: &'static str,
         code: i32,
@@ -37,6 +39,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidInput(s) => write!(f, "invalid input: {s}"),
+            Self::Unavailable(s) => write!(f, "result not available: {s}"),
             Self::Api {
                 operation,
                 code,

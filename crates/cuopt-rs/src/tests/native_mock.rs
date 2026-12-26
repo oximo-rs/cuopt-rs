@@ -989,7 +989,7 @@ fn snapshot_copies_once_and_outlives_all_native_objects() {
     }
 
     CONTROL.with(|c| assert_eq!(c.borrow().primal_reads, before));
-    assert_eq!(solution.dual(), Some([0.0].as_slice()));
+    assert_eq!(solution.dual().unwrap(), [0.0]);
 
     let primal = solution.primal_iterate_owned().unwrap();
     drop(problem);
@@ -1244,8 +1244,8 @@ fn selective_snapshots_skip_native_copies_and_share_mappings() {
         .unwrap();
     assert_eq!(primal.primal_status(), PrimalStatus::Optimal);
     assert_eq!(primal.value(x).unwrap(), Some(1.0));
-    assert!(primal.dual().is_none());
-    assert!(primal.reduced_costs().is_none());
+    assert!(primal.dual().is_err());
+    assert!(primal.reduced_costs().is_err());
 
     CONTROL.with(|c| {
         let c = c.borrow();
@@ -1415,8 +1415,8 @@ fn nonoptimal_quadratic_results_never_call_unsized_vector_getters() {
             }
         );
         assert!(solution.primal_iterate().is_none());
-        assert!(solution.dual().is_none());
-        assert!(solution.reduced_costs().is_none());
+        assert!(solution.dual().is_err());
+        assert!(solution.reduced_costs().is_err());
     }
 
     CONTROL.with(|c| {
@@ -1538,15 +1538,46 @@ fn duals_of_a_maximization_come_from_the_opposite_minimization() {
         // The mock library always gives the objective 3.
         assert_eq!(solution.objective_value(), Some(-3.0));
         assert_eq!(solution.dual_objective_value(), Some(-3.0));
-        let dual = solution.constraint_dual(row).unwrap();
+        let dual = solution.constraint_dual(row).ok();
         assert_eq!(dual, snapshot.dual.then_some(2.0));
-        let reduced_costs = solution.reduced_costs();
+        let reduced_costs = solution.reduced_costs().ok();
         let expected = snapshot.reduced_costs.then_some(&[4.0, 4.0][..]);
         assert_eq!(reduced_costs, expected);
         let value = solution.value(x).unwrap();
         assert_eq!(value, snapshot.primal.then_some(1.0));
     }
     assert_eq!(problem.objective_sense().unwrap(), ObjectiveSense::Maximize);
+}
+
+#[test]
+fn missing_duals_give_the_reason() {
+    let context = context();
+    let reason = |variable, snapshot| {
+        let (model, _, row) = maximization(variable);
+        let mut problem = model.compile(&context).unwrap();
+        let solution = problem
+            .solve_with_snapshot(&SolverOptions::new(), snapshot)
+            .unwrap();
+        let error = solution.dual().unwrap_err().to_string();
+        assert_eq!(
+            solution.constraint_dual(row).unwrap_err().to_string(),
+            error
+        );
+        error
+    };
+    assert_eq!(
+        reason(Variable::continuous(), SnapshotOptions::PRIMAL),
+        "result not available: the solve did not request the duals: use `SnapshotOptions::ALL`"
+    );
+    assert_eq!(
+        reason(Variable::integer(), SnapshotOptions::PRIMAL),
+        "result not available: a problem with integer or semi-continuous variables has no duals"
+    );
+    CONTROL.with(|c| c.borrow_mut().termination = sys::CUOPT_TERMINATION_STATUS_NUMERICAL_ERROR);
+    assert_eq!(
+        reason(Variable::continuous(), SnapshotOptions::ALL),
+        "result not available: cuOpt gave no duals, and the status is NumericalError"
+    );
 }
 
 #[test]
