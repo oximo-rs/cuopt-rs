@@ -1,0 +1,21 @@
+[workspace]
+members = ["crates/cuopt-sys", "crates/cuopt-rs"]
+exclude = ["xtask"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+cuopt-sys = { version = "0.1.0", path = "crates/cuopt-sys", default-features = false }
+libloading = "0.9.0"
+smallvec = { version = "1.16", features = ["union"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"

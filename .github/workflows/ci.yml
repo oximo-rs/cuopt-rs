@@ -1,0 +1,61 @@
+name: Rust and C ABI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install binding generation dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-dev
+      - run: cargo xtask bindings --check
+        if: runner.os == 'Linux'
+      - run: cargo test --manifest-path xtask/Cargo.toml --locked
+        if: runner.os == 'Linux'
+      - run: cargo clippy --manifest-path xtask/Cargo.toml --locked --all-targets -- -D warnings
+        if: runner.os == 'Linux'
+      - run: cargo fmt --manifest-path xtask/Cargo.toml --all -- --check
+      - run: cargo fmt --all -- --check
+      - run: cargo test --workspace --locked --no-default-features --features runtime-loading
+      - run: cargo test --workspace --locked --no-default-features
+      - run: cargo clippy --workspace --locked --no-default-features --features runtime-loading --all-targets -- -D warnings
+      - run: cargo clippy --workspace --locked --no-default-features --all-targets -- -D warnings
+      - run: cargo doc --workspace --locked --no-default-features --features runtime-loading --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  linked-fixture:
+    runs-on: ubuntu-latest
+    env:
+      CUOPT_LIB_DIR: ${{ github.workspace }}/target/fixture
+      LD_LIBRARY_PATH: ${{ github.workspace }}/target/fixture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo xtask fixture --output target/fixture/libcuopt_mathopt.so
+      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --all-features
+      - run: cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
+      - run: cargo test -p cuopt-rs --locked --test linked_fixture -- --ignored
+      - run: cargo test -p cuopt-rs --locked --all-features --test linked_fixture -- --ignored
+
+  minimum-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - run: cargo check --workspace --locked --all-features --all-targets
+      - run: cargo check --manifest-path xtask/Cargo.toml --locked --all-targets

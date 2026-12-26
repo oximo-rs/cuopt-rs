@@ -1,0 +1,24 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+bindgen = { version = "=0.73.2", default-features = false, features = ["runtime"] }
+clang = { version = "2.0", features = ["runtime", "clang_10_0"] }
+quote = "1"
+sha2 = "0.11.1"
+syn = { version = "3", features = ["full"] }
+tempfile = "3"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

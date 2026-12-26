@@ -1,0 +1,588 @@
+//! Safe native problem handles, configuration, solving, and snapshots.
+
+use crate::{
+    Bounds, CompilationMap, ConstraintId, CscMatrix, CsrMatrix, CuOpt, Error, ObjectiveSense,
+    ProblemCharArray, ProblemData, ProblemFloatArray, ProblemFloatAttribute, ProblemIntAttribute,
+    ProblemNames, QuadraticConstraint, QuadraticTerms, Result, SnapshotOptions, Solution,
+    VariableType,
+    backend::{Backend, Handle, Kind, flush_drops},
+    error::{check, count, invalid, size},
+    native,
+    settings::NativeSettings,
+    solution::NativeSolution,
+    sys,
+};
+use std::{
+    cell::Cell,
+    ffi::{CStr, CString},
+    path::Path,
+    rc::Rc,
+    sync::Arc,
+};
+
+struct LinearStorage<'a> {
+    matrix: &'a CsrMatrix,
+    objective: &'a [f64],
+    objective_sense: ObjectiveSense,
+    objective_offset: f64,
+    row_lower: Vec<f64>,
+    row_upper: Vec<f64>,
+    variable_lower: Vec<f64>,
+    variable_upper: Vec<f64>,
+    types: Vec<std::ffi::c_char>,
+}
+pub(crate) struct ProblemResource {
+    pub handle: Handle,
+    poisoned: Cell<bool>,
+}
+
+/// An owned native problem and its library context.
+pub struct Problem {
+    pub(crate) resource: Rc<ProblemResource>,
+    pub(crate) mapping: Option<Arc<CompilationMap>>,
+    // cuOpt 26.10 reformulates SC variables in place.
+    semicontinuous: Option<ProblemData>,
+}
+
+impl CuOpt {
+    pub fn create_linear_problem(&self, data: ProblemData) -> Result<Problem> {
+        let mut problem = Problem::from_linear(self.backend.clone(), &data)?;
+        if data.variable_types.contains(&VariableType::SemiContinuous) {
+            problem.semicontinuous = Some(data);
+        }
+        Ok(problem)
+    }
+
+    /// Read an LP, MPS, or QPS file (including native-supported compressed forms).
+    pub fn read_problem(&self, path: impl AsRef<Path>) -> Result<Problem> {
+        let path = path_string(path.as_ref())?;
+        let mut pointer = std::ptr::null_mut();
+        let code = native!(self.backend, cuOptReadProblem(path.as_ptr(), &mut pointer));
+        let handle = Handle::adopt(
+            self.backend.clone(),
+            pointer,
+            Kind::Problem,
+            "cuOptReadProblem",
+            code,
+        )?;
+        let mut problem = Problem {
+            resource: Rc::new(ProblemResource {
+                handle,
+                poisoned: Cell::new(false),
+            }),
+            mapping: None,
+            semicontinuous: None,
+        };
+
+        let types = problem.variable_types()?;
+        if types.contains(&VariableType::SemiContinuous) {
+            if problem.integer_attribute(ProblemIntAttribute::HasQuadraticObjective)? != 0
+                || problem.integer_attribute(ProblemIntAttribute::HasQuadraticConstraints)? != 0
+            {
+                return Err(invalid("mixed-integer quadratic models are unsupported"));
+            }
+            let lower = problem.float_array(ProblemFloatArray::VariableLowerBounds)?;
+            let upper = problem.float_array(ProblemFloatArray::VariableUpperBounds)?;
+            let row_lower = problem.float_array(ProblemFloatArray::ConstraintLowerBounds)?;
+            let row_upper = problem.float_array(ProblemFloatArray::ConstraintUpperBounds)?;
+            let mut data = ProblemData::new(
+                problem.constraint_matrix()?,
+                problem.float_array(ProblemFloatArray::ObjectiveCoefficients)?,
+                lower
+                    .into_iter()
+                    .zip(upper)
+                    .map(|(l, u)| Bounds::new(l, u))
+                    .collect(),
+                row_lower
+                    .into_iter()
+                    .zip(row_upper)
+                    .map(|(l, u)| Bounds::new(l, u))
+                    .collect(),
+                types,
+            )?;
+            data.set_objective_sense(problem.objective_sense()?);
+            data.set_objective_offset(
+                problem.float_attribute(ProblemFloatAttribute::ObjectiveOffset)?,
+            )?;
+            problem.semicontinuous = Some(data);
+        }
+
+        Ok(problem)
+    }
+}
+
+impl Problem {
+    fn from_linear(backend: Rc<Backend>, data: &ProblemData) -> Result<Self> {
+        let (row_lower, row_upper) = data
+            .constraint_bounds
+            .iter()
+            .map(|b| (b.lower, b.upper))
+            .unzip();
+        let (variable_lower, variable_upper) = data
+            .variable_bounds
+            .iter()
+            .map(|b| (b.lower, b.upper))
+            .unzip();
+        let linear = LinearStorage {
+            matrix: &data.matrix,
+            objective: &data.objective,
+            objective_sense: data.objective_sense,
+            objective_offset: data.objective_offset,
+            row_lower,
+            row_upper,
+            variable_lower,
+            variable_upper,
+            types: data.variable_types.iter().map(|t| t.raw()).collect(),
+        };
+        let mut pointer = std::ptr::null_mut();
+        let code = native!(
+            backend,
+            cuOptCreateRangedProblem(
+                count(linear.matrix.rows)?,
+                count(linear.matrix.columns)?,
+                linear.objective_sense.raw(),
+                linear.objective_offset,
+                linear.objective.as_ptr(),
+                linear.matrix.offsets.as_ptr(),
+                linear.matrix.indices.as_ptr(),
+                linear.matrix.values.as_ptr(),
+                linear.row_lower.as_ptr(),
+                linear.row_upper.as_ptr(),
+                linear.variable_lower.as_ptr(),
+                linear.variable_upper.as_ptr(),
+                linear.types.as_ptr(),
+                &mut pointer
+            )
+        );
+        let handle = Handle::adopt(
+            backend.clone(),
+            pointer,
+            Kind::Problem,
+            "cuOptCreateRangedProblem",
+            code,
+        )?;
+
+        Ok(Self {
+            resource: Rc::new(ProblemResource {
+                handle,
+                poisoned: Cell::new(false),
+            }),
+            mapping: None,
+            semicontinuous: None,
+        })
+    }
+
+    fn handle(&self) -> &Handle {
+        &self.resource.handle
+    }
+
+    pub fn integer_attribute(&self, attribute: ProblemIntAttribute) -> Result<i32> {
+        let mut value = 0;
+        check(
+            "cuOptGetProblemIntAttribute",
+            native!(
+                self.handle().backend,
+                cuOptGetProblemIntAttribute(self.handle().raw(), attribute.raw(), &mut value)
+            ),
+        )?;
+
+        Ok(value)
+    }
+
+    pub fn float_attribute(&self, attribute: ProblemFloatAttribute) -> Result<f64> {
+        let mut value = 0.0;
+        check(
+            "cuOptGetProblemFloatAttribute",
+            native!(
+                self.handle().backend,
+                cuOptGetProblemFloatAttribute(self.handle().raw(), attribute.raw(), &mut value)
+            ),
+        )?;
+
+        Ok(value)
+    }
+
+    pub fn num_variables(&self) -> Result<usize> {
+        size(self.integer_attribute(ProblemIntAttribute::NumVariables)?)
+    }
+
+    pub fn num_constraints(&self) -> Result<usize> {
+        size(self.integer_attribute(ProblemIntAttribute::NumConstraints)?)
+    }
+
+    pub fn num_linear_constraints(&self) -> Result<usize> {
+        size(self.integer_attribute(ProblemIntAttribute::NumLinearConstraints)?)
+    }
+
+    pub fn is_mip(&self) -> Result<bool> {
+        Ok(self.integer_attribute(ProblemIntAttribute::IsMip)? != 0)
+    }
+
+    pub fn objective_sense(&self) -> Result<ObjectiveSense> {
+        match self.integer_attribute(ProblemIntAttribute::ObjectiveSense)? {
+            sys::CUOPT_MINIMIZE => Ok(ObjectiveSense::Minimize),
+            sys::CUOPT_MAXIMIZE => Ok(ObjectiveSense::Maximize),
+            _ => Err(invalid("unknown objective sense")),
+        }
+    }
+
+    pub fn float_array(&self, attribute: ProblemFloatArray) -> Result<Vec<f64>> {
+        let n = match attribute {
+            ProblemFloatArray::ObjectiveCoefficients
+            | ProblemFloatArray::VariableLowerBounds
+            | ProblemFloatArray::VariableUpperBounds => self.num_variables()?,
+            _ => self.num_linear_constraints()?,
+        };
+        let mut values = vec![0.0; n];
+        check(
+            "cuOptGetProblemFloatArrayAttribute",
+            native!(
+                self.handle().backend,
+                cuOptGetProblemFloatArrayAttribute(
+                    self.handle().raw(),
+                    attribute.raw(),
+                    values.as_mut_ptr(),
+                    count(n)?
+                )
+            ),
+        )?;
+        Ok(values)
+    }
+
+    pub fn char_array(&self, attribute: ProblemCharArray) -> Result<Vec<std::ffi::c_char>> {
+        let n = if attribute == ProblemCharArray::VariableTypes {
+            self.num_variables()?
+        } else {
+            self.num_linear_constraints()?
+        };
+        let mut values = vec![0; n];
+        check(
+            "cuOptGetProblemCharArrayAttribute",
+            native!(
+                self.handle().backend,
+                cuOptGetProblemCharArrayAttribute(
+                    self.handle().raw(),
+                    attribute.raw(),
+                    values.as_mut_ptr(),
+                    count(n)?
+                )
+            ),
+        )?;
+        Ok(values)
+    }
+
+    pub fn variable_types(&self) -> Result<Vec<VariableType>> {
+        self.char_array(ProblemCharArray::VariableTypes)?
+            .into_iter()
+            .map(VariableType::from_raw)
+            .collect()
+    }
+
+    /// Copy borrowed native names into owned Rust strings. `None` means names are absent.
+    pub fn names(&self, attribute: ProblemNames) -> Result<Option<Vec<String>>> {
+        let n = if attribute == ProblemNames::Variables {
+            self.num_variables()?
+        } else {
+            self.num_linear_constraints()?
+        };
+        let mut pointers = vec![std::ptr::null(); n];
+        let code = native!(
+            self.handle().backend,
+            cuOptGetProblemStringArrayAttribute(
+                self.handle().raw(),
+                attribute.raw(),
+                pointers.as_mut_ptr(),
+                count(n)?
+            )
+        );
+        if code == sys::CUOPT_INVALID_ARGUMENT {
+            return Ok(None);
+        }
+        check("cuOptGetProblemStringArrayAttribute", code)?;
+        pointers
+            .into_iter()
+            .map(|pointer| {
+                if pointer.is_null() {
+                    return Err(invalid("null name returned by native library"));
+                }
+
+                // SAFETY: native names are NUL-terminated and remain live with this immutable problem.
+                Ok(unsafe { CStr::from_ptr(pointer) }
+                    .to_string_lossy()
+                    .into_owned())
+            })
+            .collect::<Result<Vec<_>>>()
+            .map(Some)
+    }
+
+    pub fn constraint_matrix(&self) -> Result<CsrMatrix> {
+        let rows = self.num_linear_constraints()?;
+        let columns = self.num_variables()?;
+        let nnz = size(self.integer_attribute(ProblemIntAttribute::NumNonzeros)?)?;
+        let mut offsets = vec![
+            0;
+            rows.checked_add(1)
+                .ok_or_else(|| invalid("row count overflow"))?
+        ];
+        let mut indices = vec![0; nnz];
+        let mut values = vec![0.0; nnz];
+        check(
+            "cuOptGetConstraintMatrixCSR",
+            native!(
+                self.handle().backend,
+                cuOptGetConstraintMatrixCSR(
+                    self.handle().raw(),
+                    offsets.as_mut_ptr(),
+                    indices.as_mut_ptr(),
+                    values.as_mut_ptr()
+                )
+            ),
+        )?;
+        CsrMatrix::new(rows, columns, offsets, indices, values)
+    }
+
+    pub fn constraint_matrix_csc(&self) -> Result<CscMatrix> {
+        let rows = self.num_linear_constraints()?;
+        let columns = self.num_variables()?;
+        let nnz = size(self.integer_attribute(ProblemIntAttribute::NumNonzeros)?)?;
+        let mut offsets = vec![
+            0;
+            columns
+                .checked_add(1)
+                .ok_or_else(|| invalid("column count overflow"))?
+        ];
+        let mut indices = vec![0; nnz];
+        let mut values = vec![0.0; nnz];
+        check(
+            "cuOptGetConstraintMatrixCSC",
+            native!(
+                self.handle().backend,
+                cuOptGetConstraintMatrixCSC(
+                    self.handle().raw(),
+                    offsets.as_mut_ptr(),
+                    indices.as_mut_ptr(),
+                    values.as_mut_ptr()
+                )
+            ),
+        )?;
+        Ok(CscMatrix(CsrMatrix::new(
+            columns, rows, offsets, indices, values,
+        )?))
+    }
+
+    /// Write MPS transactionally.
+    pub fn write_mps(&self, path: impl AsRef<Path>) -> Result<()> {
+        crate::backend::check_reentry()?;
+        let linear = self.num_linear_constraints()?;
+        let quadratic =
+            size(self.integer_attribute(ProblemIntAttribute::NumQuadraticConstraints)?)?;
+        crate::mps::write(path.as_ref(), linear, quadratic, |temporary| {
+            let path = path_string(temporary)?;
+            check(
+                "cuOptWriteProblem",
+                native!(
+                    self.handle().backend,
+                    cuOptWriteProblem(
+                        self.handle().raw(),
+                        path.as_ptr(),
+                        sys::CUOPT_FILE_FORMAT_MPS
+                    )
+                ),
+            )
+        })
+    }
+
+    pub fn native_row(&self, constraint: ConstraintId) -> Result<usize> {
+        self.mapping
+            .as_ref()
+            .ok_or_else(|| invalid("this problem has no builder constraint mapping"))?
+            .native_row(constraint)
+    }
+
+    pub fn compilation_map(&self) -> Option<&CompilationMap> {
+        self.mapping.as_deref()
+    }
+
+    pub fn set_quadratic_objective(&mut self, terms: QuadraticTerms) -> Result<()> {
+        terms.validate(self.num_variables()?)?;
+
+        if self.is_mip()? {
+            return Err(invalid("mixed-integer quadratic models are unsupported"));
+        }
+        if terms.values.is_empty() {
+            return Err(invalid(
+                "cuOpt requires at least one nonzero quadratic entry; recompile a linear model to remove its quadratic objective",
+            ));
+        }
+        if self.resource.poisoned.get() {
+            return Err(invalid(
+                "a failed native mutation requires recompiling the problem",
+            ));
+        }
+
+        let result = check(
+            "cuOptSetQuadraticObjective",
+            native!(
+                self.handle().backend,
+                cuOptSetQuadraticObjective(
+                    self.handle().raw(),
+                    count(terms.values.len())?,
+                    terms.rows.as_ptr(),
+                    terms.columns.as_ptr(),
+                    terms.values.as_ptr()
+                )
+            ),
+        );
+        if result.is_err() {
+            self.resource.poisoned.set(true);
+        }
+
+        result
+    }
+
+    pub fn add_quadratic_constraint(&mut self, constraint: QuadraticConstraint) -> Result<()> {
+        constraint.validate(self.num_variables()?)?;
+        if self.is_mip()? {
+            return Err(invalid("mixed-integer quadratic models are unsupported"));
+        }
+        count(
+            self.num_constraints()?
+                .checked_add(1)
+                .ok_or_else(|| invalid("constraint count overflow"))?,
+        )?;
+        if self.resource.poisoned.get() {
+            return Err(invalid(
+                "a failed native mutation requires recompiling the problem",
+            ));
+        }
+        let quadratic = &constraint.quadratic;
+        let result = check(
+            "cuOptAddQuadraticConstraint",
+            native!(
+                self.handle().backend,
+                cuOptAddQuadraticConstraint(
+                    self.handle().raw(),
+                    count(quadratic.values.len())?,
+                    quadratic.rows.as_ptr(),
+                    quadratic.columns.as_ptr(),
+                    quadratic.values.as_ptr(),
+                    count(constraint.linear.values.len())?,
+                    constraint.linear.indices.as_ptr(),
+                    constraint.linear.values.as_ptr(),
+                    constraint.sense.raw(),
+                    constraint.rhs
+                )
+            ),
+        );
+        if result.is_err() {
+            self.resource.poisoned.set(true);
+        }
+
+        result
+    }
+
+    /// Solve synchronously. Optimization termination is returned through `Solution`.
+    pub(crate) fn solve_native(
+        &mut self,
+        settings: &NativeSettings,
+        snapshot: SnapshotOptions,
+    ) -> Result<Solution> {
+        if !Rc::ptr_eq(&self.handle().backend, &settings.handle.backend) {
+            return Err(Error::CrossContext);
+        }
+        if self.resource.poisoned.get() {
+            return Err(invalid(
+                "a failed native mutation requires recompiling the problem",
+            ));
+        }
+        if let Some(data) = &self.semicontinuous {
+            let mut disposable = Self::from_linear(self.handle().backend.clone(), data)?;
+            disposable.mapping = self.mapping.clone();
+            return disposable.solve_native(settings, snapshot);
+        }
+
+        let variables = self.num_variables()?;
+        let constraints = self.num_constraints()?;
+        let is_mip = self.is_mip()?;
+        let has_quadratic = self.integer_attribute(ProblemIntAttribute::HasQuadraticObjective)?
+            != 0
+            || self.integer_attribute(ProblemIntAttribute::HasQuadraticConstraints)? != 0;
+        let mut pointer = std::ptr::null_mut();
+        let code = native!(
+            self.handle().backend,
+            cuOptSolve(self.handle().raw(), settings.handle.raw(), &mut pointer)
+        );
+
+        flush_drops();
+        let handle = Handle::adopt(
+            self.handle().backend.clone(),
+            pointer,
+            Kind::Solution,
+            "cuOptSolve",
+            sys::CUOPT_SUCCESS,
+        );
+
+        settings.callback_result()?;
+        match handle {
+            Ok(mut handle) => {
+                handle.retain(self.resource.clone());
+                let solution = NativeSolution {
+                    handle,
+                    variables,
+                    constraints,
+                    is_mip,
+                    has_quadratic,
+                };
+                let solution_code = solution.error_status()?;
+                if code != sys::CUOPT_SUCCESS || solution_code != sys::CUOPT_SUCCESS {
+                    let message = solution.error_message().ok();
+                    return Err(Error::Api {
+                        operation: "cuOptSolve",
+                        code: if code != sys::CUOPT_SUCCESS {
+                            code
+                        } else {
+                            solution_code
+                        },
+                        message,
+                    });
+                }
+                solution.snapshot(self.mapping.clone(), snapshot)
+            }
+            Err(error) => {
+                check("cuOptSolve", code)?;
+                Err(error)
+            }
+        }
+    }
+}
+
+fn path_string(path: &Path) -> Result<CString> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if bytes.is_empty() {
+        return Err(invalid("file path cannot be empty"));
+    }
+    Ok(CString::new(bytes)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_quadratic_mutations_poison_the_problem() {
+        let context = crate::tests::native_mock::context();
+        let mut model = crate::Model::new();
+        model.add_variable(crate::Variable::continuous()).unwrap();
+        let mut problem = model.compile(&context).unwrap();
+        let terms = || QuadraticTerms::new(1, vec![0], vec![0], vec![1.0]).unwrap();
+        for _ in 0..40 {
+            problem.set_quadratic_objective(terms()).unwrap();
+        }
+        crate::tests::native_mock::fail_quadratic();
+        assert!(problem.set_quadratic_objective(terms()).is_err());
+        assert!(problem.resource.poisoned.get());
+        for _ in 0..40 {
+            assert!(problem.set_quadratic_objective(terms()).is_err());
+        }
+        assert!(problem.solve(&crate::SolverOptions::new()).is_err());
+    }
+}

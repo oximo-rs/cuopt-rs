@@ -1,0 +1,34 @@
+[package]
+name = "cuopt-rs"
+description = "Safe Rust interface and algebraic model builder for NVIDIA cuOpt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+exclude = ["tests/**"]
+
+[features]
+default = ["linked"]
+linked = ["cuopt-sys/linked"]
+runtime-loading = ["cuopt-sys/runtime-loading"]
+
+[dependencies]
+cuopt-sys.workspace = true
+smallvec.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+no-default-features = true
+features = ["runtime-loading"]
+
+[[bench]]
+name = "allocations"
+harness = false
+
+[[bench]]
+name = "sessions"
+harness = false
+required-features = ["runtime-loading"]
