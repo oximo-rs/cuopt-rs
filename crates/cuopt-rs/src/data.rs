@@ -599,6 +599,33 @@ impl ProblemData {
         })
     }
 
+    /// Replaces each constraint that has no limits with the empty constraint `0 <= 1`.
+    ///
+    /// The positions of the constraints do not change.
+    pub(crate) fn replace_constraints_without_limits(&mut self) {
+        let CsrMatrix {
+            offsets,
+            indices,
+            values,
+            ..
+        } = &mut self.matrix;
+        let (mut start, mut write) = (0, 0);
+        for (row, bounds) in self.constraint_bounds.iter_mut().enumerate() {
+            let end = offsets[row + 1] as usize;
+            if *bounds == Bounds::FREE {
+                bounds.upper = 1.0;
+            } else {
+                indices.copy_within(start..end, write);
+                values.copy_within(start..end, write);
+                write += end - start;
+            }
+            offsets[row + 1] = write as i32; // The initial number of nonzeros is an `i32`.
+            start = end;
+        }
+        indices.truncate(write);
+        values.truncate(write);
+    }
+
     pub fn matrix(&self) -> &CsrMatrix {
         &self.matrix
     }
