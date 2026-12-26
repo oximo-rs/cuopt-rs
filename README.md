@@ -119,6 +119,18 @@ session.clear_callbacks()?;
 let next = session.solve()?;
 ```
 
+## GPU tests
+
+The tests in `crates/cuopt-rs/tests/gpu.rs` solve problems with the real cuOpt library. They need an NVIDIA GPU, thus `cargo test` ignores them. To run them:
+
+```bash
+export CUOPT_LIBRARY_PATH=/absolute/path/to/libcuopt_mathopt.so
+cargo gpu-test                 # all the tests that load the library at runtime
+cargo gpu-test maximization    # only the tests that have this text in their name
+```
+
+The test `linked_and_runtime_contexts_coexist` also links to the library. To include it, set `CUOPT_LIB_DIR` and `LD_LIBRARY_PATH` as in the installation section, and run `cargo test -p cuopt-rs --all-features --test gpu -- --ignored`.
+
 ## License
 
 New code is dual licensed under MIT or Apache-2.0. Vendored NVIDIA headers and generated declarations retain Apache-2.0 notices. See `LICENSE-MIT`, `LICENSE-APACHE`, and vendored notices. This is an independent Rust binding project.
