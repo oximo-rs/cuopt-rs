@@ -1,2 +1,3 @@
 [alias]
 xtask = "run --manifest-path xtask/Cargo.toml --locked --"
+gpu-test = "test --no-default-features --features runtime-loading --test gpu -- --ignored"
