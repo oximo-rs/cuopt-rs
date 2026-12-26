@@ -480,6 +480,46 @@ fn maximization_ranged_free_rows_and_repeated_sessions() {
 
 #[test]
 #[ignore = "requires real cuOpt 26.10, native dependencies, and a supported GPU"]
+fn a_constraint_without_limits_has_no_effect() {
+    // Minimize 2x + 3y, with x + y >= 4 and x - y <= 2. The optimal point is (3, 1).
+    let context = context();
+    let mut model = Model::new();
+    let x = model.add_variable(Variable::continuous()).unwrap();
+    let y = model.add_variable(Variable::continuous()).unwrap();
+    model.minimize(2.0 * x + 3.0 * y).unwrap();
+    model
+        .add_constraints([
+            (x + y).geq(4.0),
+            (x - 5.0 * y).between(f64::NEG_INFINITY, f64::INFINITY),
+            (x - y).leq(2.0),
+        ])
+        .unwrap();
+    let mut problem = model.compile(&context).unwrap();
+    for method in [
+        Method::Concurrent,
+        Method::Pdlp,
+        Method::DualSimplex,
+        Method::Barrier,
+        Method::PrimalSimplex,
+    ] {
+        let mut options = settings(&context);
+        options.set(parameters::METHOD, method).unwrap();
+        options.set(parameters::PRESOLVE, Presolve::Off).unwrap();
+        let solution = problem
+            .solve_with_snapshot(&options, SnapshotOptions::ALL)
+            .unwrap();
+        let status = solution.termination_status();
+        assert_eq!(status, TerminationStatus::Optimal, "{method:?}");
+        // PDLP is not exact.
+        let objective = solution.objective_value().unwrap();
+        assert!((objective - 9.0).abs() < 1e-2, "{method:?}: {objective}");
+        let dual = solution.dual().unwrap()[1];
+        assert!(dual.abs() < 1e-3, "{method:?}: {dual}");
+    }
+}
+
+#[test]
+#[ignore = "requires real cuOpt 26.10, native dependencies, and a supported GPU"]
 fn native_log_callbacks_run_and_surface_panics_and_errors() {
     use std::sync::{
         Arc,

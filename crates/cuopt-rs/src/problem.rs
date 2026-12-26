@@ -13,6 +13,7 @@ use crate::{
     sys,
 };
 use std::{
+    borrow::Cow,
     cell::Cell,
     ffi::{CStr, CString},
     path::Path,
@@ -45,6 +46,10 @@ pub struct Problem {
 }
 
 impl CuOpt {
+    /// Copies the data to cuOpt.
+    ///
+    /// A constraint without limits has no effect. In the native problem, it is the empty constraint
+    /// `0 <= 1`, because cuOpt 26.10 can give incorrect results for a constraint without limits.
     pub fn create_linear_problem(&self, data: ProblemData) -> Result<Problem> {
         let mut problem = Problem::from_linear(self.backend.clone(), &data)?;
         if data.variable_types.contains(&VariableType::SemiContinuous) {
@@ -99,6 +104,12 @@ impl CuOpt {
 
 impl Problem {
     fn from_linear(backend: Rc<Backend>, data: &ProblemData) -> Result<Self> {
+        // A constraint without limits has no effect. But with such a constraint, cuOpt 26.10 gives a
+        // NaN objective (simplex) or a numerical error (barrier).
+        let mut data = Cow::Borrowed(data);
+        if data.constraint_bounds.contains(&Bounds::FREE) {
+            data.to_mut().replace_constraints_without_limits();
+        }
         let (row_lower, row_upper) = data
             .constraint_bounds
             .iter()

@@ -1488,6 +1488,35 @@ fn certified_primal_views_validate_handles_and_outlive_native_objects() {
     );
 }
 
+#[test]
+fn cuopt_receives_an_empty_constraint_for_a_constraint_without_limits() {
+    let context = context();
+    let mut model = Model::new();
+    let x = model.add_variable(Variable::continuous()).unwrap();
+    let y = model.add_variable(Variable::continuous()).unwrap();
+    let rows = model
+        .add_constraints([
+            (x + y).geq(4.0),
+            (x - 5.0 * y).between(f64::NEG_INFINITY, f64::INFINITY),
+            (x - y).leq(2.0),
+        ])
+        .unwrap();
+    let mut problem = model.compile(&context).unwrap();
+    problem.solve(&SolverOptions::new()).unwrap();
+
+    let received = last_solved_problem();
+    assert_eq!(received.rows, 3);
+    assert_eq!(received.offsets, [0, 2, 2, 4]);
+    assert_eq!(received.indices, [0, 1, 0, 1]);
+    assert_eq!(received.values, [1.0, 1.0, 1.0, -1.0]);
+    assert_eq!(
+        received.row_lower,
+        [4.0, f64::NEG_INFINITY, f64::NEG_INFINITY]
+    );
+    assert_eq!(received.row_upper, [f64::INFINITY, 1.0, 2.0]);
+    assert_eq!(problem.native_row(rows[2]).unwrap(), 2);
+}
+
 /// Maximize 3x + 5y + 7, with -1 <= x + 2y <= 4 and 1 <= x <= 9.
 fn maximization(x: Variable) -> (Model, VariableId, ConstraintId) {
     let mut model = Model::new();
