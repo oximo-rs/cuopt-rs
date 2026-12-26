@@ -1229,3 +1229,23 @@ fn maximization_duals_have_the_correct_signs() {
         assert_eq!(solution.objective_value().unwrap().round(), 9.0);
     }
 }
+
+#[test]
+#[ignore = "requires real cuOpt 26.10, native dependencies, and a supported GPU"]
+fn a_solve_error_shows_the_message_from_cuopt() {
+    let context = context();
+    let mut model = Model::new();
+    let x = model.add_variable(Variable::binary()).unwrap();
+    model.minimize(x).unwrap();
+    model.add_constraint(x.geq(0.5)).unwrap();
+    let mut problem = model.compile(&context).unwrap();
+    let mut options = settings(&context);
+    options.set(parameters::PRESOLVE, Presolve::Off).unwrap();
+    let mut session = problem.session(&options).unwrap();
+    session.add_mip_start(vec![5.0]).unwrap(); // `x` cannot be more than 1.
+    let error = session.solve().unwrap_err().to_string();
+    assert!(
+        error.ends_with("): Initial solution violates variable bounds."),
+        "{error}"
+    );
+}

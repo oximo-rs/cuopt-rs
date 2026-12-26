@@ -575,6 +575,10 @@ unsafe extern "C" fn set_integer(
     value: i32,
 ) -> i32 {
     CONTROL.with(|c| c.borrow_mut().parameter_writes += 1);
+    // SAFETY: CString-owned parameter name.
+    if unsafe { CStr::from_ptr(name) } == c"unknown" {
+        return 1;
+    }
     // SAFETY: live settings and CString-owned parameter name.
     unsafe {
         (*settings.cast::<MockSettings>())
@@ -1572,4 +1576,16 @@ fn a_maximization_without_the_presolve_defect_is_not_copied() {
         assert_eq!(last_solved_problem().sense, sys::CUOPT_MAXIMIZE);
         assert_eq!(solution.objective_value(), Some(3.0));
     }
+}
+
+#[test]
+fn a_parameter_error_shows_the_name_and_the_value() {
+    let mut options = SolverOptions::new();
+    options.set_integer("unknown", 7).unwrap();
+    let error = options.validate(&context()).unwrap_err().to_string();
+    assert_eq!(
+        error,
+        "cuOptSetIntegerParameter failed: an argument is not correct (cuOpt status 1): \
+         the parameter \"unknown\" is unknown, or the value Integer(7) is not permitted"
+    );
 }

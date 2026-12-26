@@ -6,7 +6,7 @@ use crate::{
     ProblemIntAttribute, ProblemNames, QuadraticConstraint, QuadraticTerms, Result,
     SnapshotOptions, Solution, VariableType,
     backend::{Backend, Handle, Kind, flush_drops},
-    error::{check, count, invalid, size},
+    error::{check, count, invalid, size, solve_error},
     native, parameters,
     settings::NativeSettings,
     solution::NativeSolution,
@@ -586,23 +586,18 @@ impl Problem {
                 };
                 let solution_code = solution.error_status()?;
                 if code != sys::CUOPT_SUCCESS || solution_code != sys::CUOPT_SUCCESS {
-                    let message = solution.error_message().ok();
-                    return Err(Error::Api {
-                        operation: "cuOptSolve",
-                        code: if code != sys::CUOPT_SUCCESS {
-                            code
-                        } else {
-                            solution_code
-                        },
-                        message,
-                    });
+                    let code = if code != sys::CUOPT_SUCCESS {
+                        code
+                    } else {
+                        solution_code
+                    };
+                    let text = solution.error_message().ok();
+                    return Err(solve_error(code, text.as_deref()));
                 }
                 solution.snapshot(self.mapping.clone(), snapshot)
             }
-            Err(error) => {
-                check("cuOptSolve", code)?;
-                Err(error)
-            }
+            Err(_) if code != sys::CUOPT_SUCCESS => Err(solve_error(code, None)),
+            Err(error) => Err(error),
         }
     }
 }
