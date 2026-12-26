@@ -2,12 +2,12 @@
 
 use crate::{
     Bounds, CompilationMap, ConstraintId, CscMatrix, CsrMatrix, CuOpt, Error, ObjectiveSense,
-    ProblemCharArray, ProblemData, ProblemFloatArray, ProblemFloatAttribute, ProblemIntAttribute,
-    ProblemNames, QuadraticConstraint, QuadraticTerms, Result, SnapshotOptions, Solution,
-    VariableType,
+    Presolve, ProblemCharArray, ProblemData, ProblemFloatArray, ProblemFloatAttribute,
+    ProblemIntAttribute, ProblemNames, QuadraticConstraint, QuadraticTerms, Result,
+    SnapshotOptions, Solution, VariableType,
     backend::{Backend, Handle, Kind, flush_drops},
     error::{check, count, invalid, size},
-    native,
+    native, parameters,
     settings::NativeSettings,
     solution::NativeSolution,
     sys,
@@ -81,23 +81,11 @@ impl CuOpt {
             {
                 return Err(invalid("mixed-integer quadratic models are unsupported"));
             }
-            let lower = problem.float_array(ProblemFloatArray::VariableLowerBounds)?;
-            let upper = problem.float_array(ProblemFloatArray::VariableUpperBounds)?;
-            let row_lower = problem.float_array(ProblemFloatArray::ConstraintLowerBounds)?;
-            let row_upper = problem.float_array(ProblemFloatArray::ConstraintUpperBounds)?;
             let mut data = ProblemData::new(
                 problem.constraint_matrix()?,
                 problem.float_array(ProblemFloatArray::ObjectiveCoefficients)?,
-                lower
-                    .into_iter()
-                    .zip(upper)
-                    .map(|(l, u)| Bounds::new(l, u))
-                    .collect(),
-                row_lower
-                    .into_iter()
-                    .zip(row_upper)
-                    .map(|(l, u)| Bounds::new(l, u))
-                    .collect(),
+                problem.variable_bounds()?,
+                problem.constraint_bounds()?,
                 types,
             )?;
             data.set_objective_sense(problem.objective_sense()?);
@@ -247,6 +235,30 @@ impl Problem {
             ),
         )?;
         Ok(values)
+    }
+
+    fn variable_bounds(&self) -> Result<Vec<Bounds>> {
+        self.bounds(
+            ProblemFloatArray::VariableLowerBounds,
+            ProblemFloatArray::VariableUpperBounds,
+        )
+    }
+
+    fn constraint_bounds(&self) -> Result<Vec<Bounds>> {
+        self.bounds(
+            ProblemFloatArray::ConstraintLowerBounds,
+            ProblemFloatArray::ConstraintUpperBounds,
+        )
+    }
+
+    fn bounds(&self, lower: ProblemFloatArray, upper: ProblemFloatArray) -> Result<Vec<Bounds>> {
+        let upper = self.float_array(upper)?;
+        Ok(self
+            .float_array(lower)?
+            .into_iter()
+            .zip(upper)
+            .map(|(lower, upper)| Bounds::new(lower, upper))
+            .collect())
     }
 
     pub fn char_array(&self, attribute: ProblemCharArray) -> Result<Vec<std::ffi::c_char>> {
@@ -481,6 +493,28 @@ impl Problem {
         result
     }
 
+    /// Makes a new native LP that minimizes the opposite objective.
+    fn opposite_minimization(&self) -> Result<Self> {
+        let mut objective = self.float_array(ProblemFloatArray::ObjectiveCoefficients)?;
+        for coefficient in &mut objective {
+            *coefficient = -*coefficient;
+        }
+        // cuOpt already accepted this data. Do not validate it again: for example, cuOpt gives the
+        // status `Infeasible` if a lower bound is more than the upper bound.
+        let data = ProblemData {
+            matrix: self.constraint_matrix()?,
+            objective,
+            objective_sense: ObjectiveSense::Minimize,
+            objective_offset: -self.float_attribute(ProblemFloatAttribute::ObjectiveOffset)?,
+            variable_bounds: self.variable_bounds()?,
+            constraint_bounds: self.constraint_bounds()?,
+            variable_types: self.variable_types()?,
+        };
+        let mut problem = Self::from_linear(self.handle().backend.clone(), &data)?;
+        problem.mapping = self.mapping.clone();
+        Ok(problem)
+    }
+
     /// Solve synchronously. Optimization termination is returned through `Solution`.
     pub(crate) fn solve_native(
         &mut self,
@@ -507,6 +541,23 @@ impl Problem {
         let has_quadratic = self.integer_attribute(ProblemIntAttribute::HasQuadraticObjective)?
             != 0
             || self.integer_attribute(ProblemIntAttribute::HasQuadraticConstraints)? != 0;
+
+        // cuOpt 26.10 gives incorrect dual values and reduced costs if it presolves a maximization
+        // LP: its postsolve expects the signs of a minimization. Thus, solve the opposite
+        // minimization, and change the signs of the results.
+        // Issue: https://github.com/NVIDIA/cuopt/issues/2146
+        if (snapshot.dual || snapshot.reduced_costs)
+            && !is_mip
+            && !has_quadratic
+            && self.objective_sense()? == ObjectiveSense::Maximize
+            && settings.integer(parameters::PRESOLVE.name())? != Presolve::Off.raw()
+        {
+            let solution = self
+                .opposite_minimization()?
+                .solve_native(settings, snapshot)?;
+            return Ok(solution.with_opposite_objective());
+        }
+
         let mut pointer = std::ptr::null_mut();
         let code = native!(
             self.handle().backend,

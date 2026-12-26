@@ -1198,3 +1198,34 @@ fn ranged_rows_custom_keys_and_algorithm_specific_starts() {
     close(feasible.objective_value(), 13.0);
     assert!(feasible.primal().is_none());
 }
+
+#[test]
+#[ignore = "requires real cuOpt 26.10, native dependencies, and a supported GPU"]
+fn maximization_duals_have_the_correct_signs() {
+    // Maximize 2x + 3y, with x + y <= 4 and y <= 1. The optimal point is (3, 1).
+    let context = context();
+    let mut model = Model::new();
+    let x = model.add_variable(Variable::continuous()).unwrap();
+    let y = model
+        .add_variable(Variable::continuous().bounds(0.0, 1.0))
+        .unwrap();
+    model.maximize(2.0 * x + 3.0 * y).unwrap();
+    model.add_constraint((x + y).leq(4.0)).unwrap();
+    let mut problem = model.compile(&context).unwrap();
+
+    for presolve in [Presolve::Automatic, Presolve::Off] {
+        let mut options = settings(&context);
+        options.set(parameters::PRESOLVE, presolve).unwrap();
+        let solution = problem
+            .solve_with_snapshot(&options, SnapshotOptions::ALL)
+            .unwrap();
+        // The results are integers, but the solver is not exact.
+        let rounded = |values: Option<&[f64]>| -> Vec<f64> {
+            values.unwrap().iter().map(|value| value.round()).collect()
+        };
+        assert_eq!(rounded(solution.primal_iterate()), [3.0, 1.0]);
+        assert_eq!(rounded(solution.dual()), [2.0]);
+        assert_eq!(rounded(solution.reduced_costs()), [0.0, 1.0]);
+        assert_eq!(solution.objective_value().unwrap().round(), 9.0);
+    }
+}

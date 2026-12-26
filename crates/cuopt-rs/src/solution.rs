@@ -223,6 +223,11 @@ pub struct MipStatistics {
 /// The default is `PRIMAL`; use `ALL` for duals, reduced costs, and statistics.
 ///
 /// cuOpt 26.10's unsized getters are unsafe for non-optimal quadratic results.
+///
+/// cuOpt 26.10 gives incorrect duals and reduced costs if it presolves a maximization LP
+/// ([NVIDIA/cuopt#2146](https://github.com/NVIDIA/cuopt/issues/2146)). If you request one of them,
+/// this crate gives cuOpt a copy of the problem that minimizes the opposite objective. The results
+/// have the signs of the maximization, but the objective in the cuOpt log has the opposite sign.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SnapshotOptions {
     pub primal: bool,
@@ -495,6 +500,16 @@ impl NativeSolution {
     }
 }
 impl Solution {
+    /// Changes the results of a minimization into those of the opposite maximization.
+    pub(crate) fn with_opposite_objective(mut self) -> Self {
+        let scalars = self.objective.iter_mut().chain(&mut self.dual_objective);
+        let vectors = self.dual.iter_mut().chain(&mut self.reduced_costs);
+        for value in scalars.chain(vectors.flatten()) {
+            *value = -*value;
+        }
+        self
+    }
+
     pub fn termination_status(&self) -> TerminationStatus {
         self.status
     }
