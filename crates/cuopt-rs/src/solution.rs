@@ -357,6 +357,8 @@ pub struct Solution {
     lp: Option<LpStatistics>,
     mip: Option<MipStatistics>,
     mapping: Option<Arc<CompilationMap>>,
+    is_mip: bool,
+    requested: SnapshotOptions,
 }
 impl NativeSolution {
     pub fn snapshot(
@@ -496,6 +498,8 @@ impl NativeSolution {
             lp,
             mip,
             mapping,
+            is_mip: self.is_mip,
+            requested: options,
         })
     }
 }
@@ -539,13 +543,40 @@ impl Solution {
         self.primal.as_deref()
     }
 
-    /// Native row order.
-    pub fn dual(&self) -> Option<&[f64]> {
-        self.dual.as_deref()
+    /// The dual value of each constraint, in native row order.
+    ///
+    /// Returns [`Error::Unavailable`] if the problem is a MIP, if the solve did not request the
+    /// duals (refer to [`SnapshotOptions`]), or if cuOpt gave no duals.
+    pub fn dual(&self) -> Result<&[f64]> {
+        self.lp_values(self.dual.as_deref(), self.requested.dual, "duals")
     }
 
-    pub fn reduced_costs(&self) -> Option<&[f64]> {
-        self.reduced_costs.as_deref()
+    /// The reduced cost of each variable.
+    ///
+    /// Returns [`Error::Unavailable`] in the same conditions as [`Self::dual`].
+    pub fn reduced_costs(&self) -> Result<&[f64]> {
+        self.lp_values(
+            self.reduced_costs.as_deref(),
+            self.requested.reduced_costs,
+            "reduced costs",
+        )
+    }
+
+    fn lp_values<'a>(
+        &self,
+        values: Option<&'a [f64]>,
+        requested: bool,
+        name: &str,
+    ) -> Result<&'a [f64]> {
+        values.ok_or_else(|| {
+            Error::Unavailable(if self.is_mip {
+                format!("a problem with integer or semi-continuous variables has no {name}")
+            } else if !requested {
+                format!("the solve did not request the {name}: use `SnapshotOptions::ALL`")
+            } else {
+                format!("cuOpt gave no {name}, and the status is {:?}", self.status)
+            })
+        })
     }
 
     /// Explicitly copy the cached primal vector.
@@ -553,8 +584,8 @@ impl Solution {
         self.primal.clone()
     }
 
-    pub fn dual_owned(&self) -> Option<Vec<f64>> {
-        self.dual.clone()
+    pub fn dual_owned(&self) -> Result<Vec<f64>> {
+        self.dual().map(<[f64]>::to_vec)
     }
 
     pub fn into_primal_iterate(self) -> Option<Vec<f64>> {
@@ -672,11 +703,14 @@ impl Solution {
 
     /// Row dual for a builder constraint.
     /// Scalar quadratic-row duals are not conic dual vectors.
-    pub fn constraint_dual(&self, constraint: ConstraintId) -> Result<Option<f64>> {
+    ///
+    /// Returns [`Error::Unavailable`] in the same conditions as [`Self::dual`], and if the value is
+    /// not finite: cuOpt 26.10 gives NaN if the problem has quadratic constraints.
+    pub fn constraint_dual(&self, constraint: ConstraintId) -> Result<f64> {
         let row = self.native_row(constraint)?;
-        Ok(self
-            .dual()
-            .and_then(|values| values.get(row).copied())
-            .filter(|value| value.is_finite()))
+        let value = self.dual()?.get(row).copied();
+        value.filter(|value| value.is_finite()).ok_or_else(|| {
+            Error::Unavailable("cuOpt gave no finite dual for this constraint".into())
+        })
     }
 }

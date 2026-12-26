@@ -176,7 +176,7 @@ fn mip_starts_and_callbacks() {
     let solution = session.solve().unwrap();
     assert_eq!(solution.termination_status(), TerminationStatus::Optimal);
     close(solution.objective_value().unwrap(), 1.0);
-    assert!(solution.dual().is_none());
+    assert!(solution.dual().is_err());
     assert!(solution.mip_gap().unwrap().abs() < 1e-4);
     assert!(logs.load(Ordering::Relaxed) > 0);
     assert!(incumbents.load(Ordering::Relaxed) > 0);
@@ -248,7 +248,7 @@ fn convex_quadratic_constraint() {
     assert_eq!(solution.termination_status(), TerminationStatus::Optimal);
     close(solution.value(x).unwrap().unwrap(), -1.0);
     close(solution.value(y).unwrap().unwrap(), 0.0);
-    if let Some(dual) = solution.dual() {
+    if let Ok(dual) = solution.dual() {
         assert_eq!(dual.len(), 1);
     }
 }
@@ -377,17 +377,17 @@ fn qcqp_objective_and_interleaved_row_mapping() {
     close(solution.value(x).unwrap().unwrap(), 1.0);
     let dual = solution.dual().unwrap();
     assert_eq!(
-        solution.constraint_dual(linear).unwrap(),
+        solution.constraint_dual(linear).ok(),
         dual[0].is_finite().then_some(dual[0])
     );
     assert_eq!(
-        solution.constraint_dual(quadratic).unwrap(),
+        solution.constraint_dual(quadratic).ok(),
         dual[1].is_finite().then_some(dual[1])
     );
-    if let Some(value) = solution.constraint_dual(linear).unwrap() {
+    if let Ok(value) = solution.constraint_dual(linear) {
         assert!(value.abs() > 1.0);
     }
-    if let Some(value) = solution.constraint_dual(quadratic).unwrap() {
+    if let Ok(value) = solution.constraint_dual(quadratic) {
         assert!(value.abs() < 1e-4);
     }
 }
@@ -613,8 +613,8 @@ fn reordered_matrix_rows_detach_builder_handles() {
         .unwrap()
         .solve_with_snapshot(&options, SnapshotOptions::ALL)
         .unwrap();
-    close(original.constraint_dual(inactive).unwrap().unwrap(), 0.0);
-    close(original.constraint_dual(active).unwrap().unwrap(), 0.5);
+    close(original.constraint_dual(inactive).unwrap(), 0.0);
+    close(original.constraint_dual(active).unwrap(), 0.5);
     let linear = data.linear_mut();
     linear
         .set_matrix(
@@ -661,8 +661,8 @@ fn selective_snapshots_and_feasibility_certification() {
     assert_eq!(primal.primal_status(), PrimalStatus::Optimal);
     assert_eq!(scalars.primal_status(), PrimalStatus::Optimal);
     close(primal.value(x).unwrap().unwrap(), 2.0);
-    assert!(primal.dual().is_none());
-    assert!(primal.reduced_costs().is_none());
+    assert!(primal.dual().is_err());
+    assert!(primal.reduced_costs().is_err());
     assert!(primal.lp_statistics().is_none());
     assert!(scalars.primal_iterate().is_none());
     assert!(scalars.value(x).unwrap().is_none());
@@ -892,8 +892,8 @@ fn quadratic_failure_snapshots_are_safe_in_subprocess() {
     ));
     assert_eq!(solution.primal_status(), PrimalStatus::Unavailable);
     assert!(solution.primal_iterate().is_none());
-    assert!(solution.dual().is_none());
-    assert!(solution.reduced_costs().is_none());
+    assert!(solution.dual().is_err());
+    assert!(solution.reduced_costs().is_err());
     drop(problem);
     // Exercise early termination for QP and QCQP as well as numerical failure.
     for constrained in [false, true] {
@@ -912,8 +912,8 @@ fn quadratic_failure_snapshots_are_safe_in_subprocess() {
             .unwrap();
         if solution.termination_status() != TerminationStatus::Optimal {
             assert!(solution.primal_iterate().is_none());
-            assert!(solution.dual().is_none());
-            assert!(solution.reduced_costs().is_none());
+            assert!(solution.dual().is_err());
+            assert!(solution.reduced_costs().is_err());
         }
     }
     drop(context);
@@ -1220,12 +1220,11 @@ fn maximization_duals_have_the_correct_signs() {
             .solve_with_snapshot(&options, SnapshotOptions::ALL)
             .unwrap();
         // The results are integers, but the solver is not exact.
-        let rounded = |values: Option<&[f64]>| -> Vec<f64> {
-            values.unwrap().iter().map(|value| value.round()).collect()
-        };
-        assert_eq!(rounded(solution.primal_iterate()), [3.0, 1.0]);
-        assert_eq!(rounded(solution.dual()), [2.0]);
-        assert_eq!(rounded(solution.reduced_costs()), [0.0, 1.0]);
+        let rounded =
+            |values: &[f64]| -> Vec<f64> { values.iter().map(|value| value.round()).collect() };
+        assert_eq!(rounded(solution.primal_iterate().unwrap()), [3.0, 1.0]);
+        assert_eq!(rounded(solution.dual().unwrap()), [2.0]);
+        assert_eq!(rounded(solution.reduced_costs().unwrap()), [0.0, 1.0]);
         assert_eq!(solution.objective_value().unwrap().round(), 9.0);
     }
 }
