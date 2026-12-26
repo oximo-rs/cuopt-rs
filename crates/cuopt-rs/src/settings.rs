@@ -6,7 +6,7 @@ use crate::{
     backend::{Backend, Handle, Kind, check_reentry},
     callbacks::{self, State},
     data::finite,
-    error::{check, count, invalid},
+    error::{check, check_with, count, invalid},
     native,
     parameters::{Parameter, ParameterValue},
 };
@@ -444,7 +444,11 @@ impl NativeSettings {
                     ),
                 ),
             };
-            check(operation, code)?;
+            check_with(operation, code, || {
+                format!(
+                    "the parameter {name:?} is unknown, or the value {value:?} is not permitted"
+                )
+            })?;
         }
 
         Ok(settings)
@@ -530,7 +534,10 @@ impl NativeSettings {
                 ),
             ),
         };
-        check(operation, code)
+        // The session already examined the length and the values.
+        check_with(operation, code, || {
+            "a starting point needs a GPU in this computer".into()
+        })
     }
 
     pub(crate) fn integer(&self, name: &CStr) -> Result<i32> {
