@@ -231,3 +231,22 @@ impl Drop for Handle {
         }
     }
 }
+
+/// Reads a text from cuOpt. cuOpt cuts a text that is too long, thus try larger buffers.
+pub(crate) fn read_text(
+    operation: &'static str,
+    read: impl Fn(*mut std::ffi::c_char, i32) -> Result<i32>,
+) -> Result<String> {
+    for capacity in [256, 4096, 65536, 1048576] {
+        let mut bytes = vec![0x7f_u8; capacity];
+        check(operation, read(bytes.as_mut_ptr().cast(), capacity as i32)?)?;
+        if let Some(end) = bytes.iter().position(|&byte| byte == 0)
+            && end < capacity - 1
+        {
+            return Ok(String::from_utf8_lossy(&bytes[..end]).into_owned());
+        }
+    }
+    Err(crate::error::invalid(
+        "a text from cuOpt is longer than 1 MiB",
+    ))
+}

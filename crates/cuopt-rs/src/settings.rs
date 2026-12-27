@@ -3,7 +3,7 @@
 use crate::{
     CallbackResult, CuOpt, Incumbent, Method, MipCandidate, Presolve, Problem, ProblemIntAttribute,
     Result, SnapshotOptions, Solution,
-    backend::{Backend, Handle, Kind, check_reentry},
+    backend::{Backend, Handle, Kind, check_reentry, read_text},
     callbacks::{self, State},
     data::finite,
     error::{check, check_with, count, invalid},
@@ -565,29 +565,12 @@ impl NativeSettings {
     }
 
     pub(crate) fn string(&self, name: &CStr) -> Result<String> {
-        for capacity in [256, 1024, 4096, 16384, 65536, 262144, 1048576] {
-            let mut bytes = vec![0x7f_u8; capacity];
-            check(
-                "cuOptGetParameter",
-                native!(
-                    self.handle.backend,
-                    cuOptGetParameter(
-                        self.handle.raw(),
-                        name.as_ptr(),
-                        count(capacity)?,
-                        bytes.as_mut_ptr().cast()
-                    )
-                ),
-            )?;
-            if let Some(end) = bytes.iter().position(|&b| b == 0)
-                && end < capacity - 1
-            {
-                return Ok(String::from_utf8_lossy(&bytes[..end]).into_owned());
-            }
-        }
-        Err(invalid(
-            "parameter value exceeds the 1 MiB string buffer limit",
-        ))
+        read_text("cuOptGetParameter", |buffer, capacity| {
+            Ok(native!(
+                self.handle.backend,
+                cuOptGetParameter(self.handle.raw(), name.as_ptr(), capacity, buffer)
+            ))
+        })
     }
 
     pub fn callback_result(&self) -> Result<()> {

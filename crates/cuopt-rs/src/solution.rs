@@ -3,7 +3,7 @@
 use crate::{
     CompilationMap, ConstraintId, Error, Method, Result, SolutionFloatAttribute,
     SolutionIntAttribute, TerminationStatus, VariableId,
-    backend::Handle,
+    backend::{Handle, read_text},
     error::{check, invalid},
     native, sys,
 };
@@ -43,26 +43,12 @@ impl NativeSolution {
     }
 
     pub fn error_message(&self) -> Result<String> {
-        for capacity in [256, 1024, 4096, 16384, 65536, 262144, 1048576] {
-            let mut bytes = vec![0x7f; capacity];
-            check(
-                "cuOptGetErrorString",
-                native!(
-                    self.handle.backend,
-                    cuOptGetErrorString(
-                        self.handle.raw(),
-                        bytes.as_mut_ptr().cast(),
-                        capacity as i32
-                    )
-                ),
-            )?;
-            if let Some(end) = bytes.iter().position(|&byte| byte == 0)
-                && end < capacity - 1
-            {
-                return Ok(String::from_utf8_lossy(&bytes[..end]).into_owned());
-            }
-        }
-        Err(invalid("error message exceeds the 1 MiB buffer limit"))
+        read_text("cuOptGetErrorString", |buffer, capacity| {
+            Ok(native!(
+                self.handle.backend,
+                cuOptGetErrorString(self.handle.raw(), buffer, capacity)
+            ))
+        })
     }
 
     fn vector(
