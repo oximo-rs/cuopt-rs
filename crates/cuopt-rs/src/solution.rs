@@ -352,8 +352,6 @@ pub struct Solution {
     solve_time: Option<f64>,
     mip_gap: Option<f64>,
     bound: Option<f64>,
-    integers: [Option<i32>; 4],
-    floats: [Option<f64>; 7],
     lp: Option<LpStatistics>,
     mip: Option<MipStatistics>,
     mapping: Option<Arc<CompilationMap>>,
@@ -444,43 +442,33 @@ impl NativeSolution {
         };
 
         let dual_objective = self.dual_objective_value()?;
-        let mut integers = [None; 4];
-        let mut floats = [None; 7];
-        if options.statistics {
-            if self.is_mip {
-                integers[2] = self.integer_attribute(I::MipNodes)?;
-                integers[3] = self.integer_attribute(I::MipSimplexIterations)?;
-                floats[3] = self.float_attribute(F::MipPresolveTime)?;
+        let (mut lp, mut mip) = (None, None);
+        if options.statistics && self.is_mip {
+            let violation = |attribute| {
                 if mip_incumbent {
-                    floats[4] = self.float_attribute(F::MipMaxConstraintViolation)?;
-                    floats[5] = self.float_attribute(F::MipMaxIntegerViolation)?;
-                    floats[6] = self.float_attribute(F::MipMaxBoundViolation)?;
+                    self.float_attribute(attribute)
+                } else {
+                    Ok(None)
                 }
-            } else {
-                integers[0] = self.integer_attribute(I::LpIterations)?;
-                integers[1] = self.integer_attribute(I::LpSolvedBy)?;
-                floats[0] = self.float_attribute(F::LpPrimalResidual)?;
-                floats[1] = self.float_attribute(F::LpDualResidual)?;
-                floats[2] = self.float_attribute(F::LpGap)?;
-            }
+            };
+            mip = Some(MipStatistics {
+                nodes: self.integer_attribute(I::MipNodes)?,
+                simplex_iterations: self.integer_attribute(I::MipSimplexIterations)?,
+                presolve_time: self.float_attribute(F::MipPresolveTime)?,
+                max_constraint_violation: violation(F::MipMaxConstraintViolation)?,
+                max_integer_violation: violation(F::MipMaxIntegerViolation)?,
+                max_bound_violation: violation(F::MipMaxBoundViolation)?,
+            });
+        } else if options.statistics {
+            let solved_by = self.integer_attribute(I::LpSolvedBy)?;
+            lp = Some(LpStatistics {
+                iterations: self.integer_attribute(I::LpIterations)?,
+                solved_by: solved_by.and_then(|value| Method::from_raw(value).ok()),
+                primal_residual: self.float_attribute(F::LpPrimalResidual)?,
+                dual_residual: self.float_attribute(F::LpDualResidual)?,
+                gap: self.float_attribute(F::LpGap)?,
+            });
         }
-
-        let lp = (options.statistics && !self.is_mip).then(|| LpStatistics {
-            iterations: integers[0],
-            solved_by: integers[1].and_then(|v| Method::from_raw(v).ok()),
-            primal_residual: floats[0],
-            dual_residual: floats[1],
-            gap: floats[2],
-        });
-
-        let mip = (options.statistics && self.is_mip).then(|| MipStatistics {
-            nodes: integers[2],
-            simplex_iterations: integers[3],
-            presolve_time: floats[3],
-            max_constraint_violation: floats[4],
-            max_integer_violation: floats[5],
-            max_bound_violation: floats[6],
-        });
 
         Ok(Solution {
             status,
@@ -493,8 +481,6 @@ impl NativeSolution {
             solve_time: self.solve_time()?,
             mip_gap: if mip_incumbent { self.mip_gap()? } else { None },
             bound: self.solution_bound()?,
-            integers,
-            floats,
             lp,
             mip,
             mapping,
@@ -625,25 +611,27 @@ impl Solution {
 
     pub fn integer_attribute(&self, attribute: SolutionIntAttribute) -> Option<i32> {
         use SolutionIntAttribute::*;
-        self.integers[match attribute {
-            LpIterations => 0,
-            LpSolvedBy => 1,
-            MipNodes => 2,
-            MipSimplexIterations => 3,
-        }]
+        let (lp, mip) = (self.lp.as_ref(), self.mip.as_ref());
+        match attribute {
+            LpIterations => lp?.iterations,
+            LpSolvedBy => lp?.solved_by.map(Method::raw),
+            MipNodes => mip?.nodes,
+            MipSimplexIterations => mip?.simplex_iterations,
+        }
     }
 
     pub fn float_attribute(&self, attribute: SolutionFloatAttribute) -> Option<f64> {
         use SolutionFloatAttribute::*;
-        self.floats[match attribute {
-            LpPrimalResidual => 0,
-            LpDualResidual => 1,
-            LpGap => 2,
-            MipPresolveTime => 3,
-            MipMaxConstraintViolation => 4,
-            MipMaxIntegerViolation => 5,
-            MipMaxBoundViolation => 6,
-        }]
+        let (lp, mip) = (self.lp.as_ref(), self.mip.as_ref());
+        match attribute {
+            LpPrimalResidual => lp?.primal_residual,
+            LpDualResidual => lp?.dual_residual,
+            LpGap => lp?.gap,
+            MipPresolveTime => mip?.presolve_time,
+            MipMaxConstraintViolation => mip?.max_constraint_violation,
+            MipMaxIntegerViolation => mip?.max_integer_violation,
+            MipMaxBoundViolation => mip?.max_bound_violation,
+        }
     }
 
     /// Primal values certified feasible by native termination or a MIP incumbent.
