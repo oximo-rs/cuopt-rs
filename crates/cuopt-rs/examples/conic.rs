@@ -1,7 +1,7 @@
 //! Demonstrates second-order and rotated-cone constraints.
 
 mod common;
-use cuopt_rs::{Method, Model, Result, SolverOptions, Variable, parameters};
+use cuopt_rs::{Model, Result, SolverOptions, Variable};
 
 fn main() -> Result<()> {
     let context = common::context()?;
@@ -21,9 +21,7 @@ fn main() -> Result<()> {
     let mut problem = data.compile(&context)?;
     println!("cone native row: {}", problem.native_row(cone.constraint)?);
 
-    let mut options = SolverOptions::new();
-    options.set(parameters::METHOD, Method::Barrier)?;
-    let solution = problem.solve(&options)?;
+    let solution = problem.solve(&SolverOptions::new())?;
     println!(
         "{:?}, t = {:?}",
         solution.termination_status(),

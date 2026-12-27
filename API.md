@@ -1,7 +1,5 @@
 # How to use cuopt-rs
 
-This page continues the [quick start](README.md#quick-start). The examples use its `model`, `options`, `cuopt` and `problem`. All the types are in `cuopt_rs`.
-
 - [Write a model](#write-a-model)
 - [Read the results](#read-the-results)
 - [Options, starting points and callbacks](#options-starting-points-and-callbacks)
@@ -55,7 +53,9 @@ For the dual values and the reduced costs, the error tells why there is no value
 
 By default, a solve copies only the values of the variables. For the dual values and the reduced costs, use `solve_with_snapshot` with `SnapshotOptions::ALL`. A problem with integer variables has no dual values.
 
-`feasible_primal()` is `None` if there is no feasible solution. If an LP stops at a limit, `solution.iterate_value(x)?` can give the last value of a variable, but this value can be infeasible. A quadratic problem gives values only if its status is `Optimal`.
+`feasible_primal()` is `None` if there is no feasible solution. If an LP stops at a limit, `solution.iterate_value(x)?` can give the last value of a variable, but this value can be infeasible.
+
+If the status of a quadratic problem is not `Optimal`, you cannot read the values of the variables, the dual values or the reduced costs. In this condition, cuOpt 26.10 can write more values than there are variables.
 
 ## Options, starting points and callbacks
 
@@ -114,7 +114,9 @@ for limit in [4.0, 5.0, 6.0] {
 
 ## Quadratic problems and cones
 
-Use `Method::Barrier`. Write the products directly. There is no factor 1/2.
+cuOpt always solves these problems with barrier. You do not have to set the method.
+
+Write the products directly. There is no factor 1/2.
 
 ```rust,ignore
 let t = model.add_variable(Variable::continuous())?;
@@ -123,13 +125,11 @@ model.add_constraint((x * x + y * y).leq(4.0))?;
 
 model.add_second_order_cone([x, y], t)?; // sqrt(x^2 + y^2) <= t
 model.add_rotated_second_order_cone([x, y], t, 1.0)?; // x^2 + y^2 <= 2 * t * 1
-
-options.set(parameters::METHOD, Method::Barrier)?;
 ```
 
 The problem must be convex. You cannot use a quadratic equality, or integer variables in a quadratic problem.
 
-In `solution.dual()`, the quadratic constraints and the cones come after the linear constraints. `solution.native_row(row)?` gives the position of a constraint.
+If a problem has a quadratic constraint or a cone, cuOpt gives no dual values and no reduced costs.
 
 ## Matrices and MPS files
 
