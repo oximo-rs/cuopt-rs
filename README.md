@@ -97,12 +97,21 @@ let cuopt = unsafe { CuOpt::load("/path/to/libcuopt_mathopt.so") }?;
 
 ## Without a GPU
 
-You can build models, examine their data, and read or write MPS files. To solve, use a computer that has a GPU and runs `cuopt_grpc_server`:
+Only the solve needs a GPU. On a computer without one, you can still build models and read or write MPS files.
 
-```sh
-export CUOPT_REMOTE_HOST=192.168.1.20
-export CUOPT_REMOTE_PORT=5001
-```
+To solve from that computer, send the problem to a computer that has a GPU:
+
+1. On the computer with the GPU, start the cuOpt server: `cuopt_grpc_server --port 5001`.
+2. On your computer, give the address of the server:
+
+   ```sh
+   export CUOPT_REMOTE_HOST=<address of the server>
+   export CUOPT_REMOTE_PORT=5001
+   ```
+
+3. Run your program. You do not have to change your code.
+
+To install the server, or to use Docker, refer to the [NVIDIA quick start](https://docs.nvidia.com/cuopt/user-guide/latest/cuopt-grpc/quick-start.html). For encryption (TLS) and the other options, refer to the [advanced configuration](https://docs.nvidia.com/cuopt/user-guide/latest/cuopt-grpc/advanced.html).
 
 ## Known problems in cuOpt 26.10
 
