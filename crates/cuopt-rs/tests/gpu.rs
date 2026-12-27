@@ -1046,7 +1046,7 @@ fn mps_roundtrips_quadratic_rows_cones_offsets_and_semicontinuous_models() {
     let directory =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/native-files");
     std::fs::create_dir_all(&directory).unwrap();
-    for case in 0..6 {
+    for case in 0..7 {
         let mut model = Model::new();
         let expected = match case {
             0 => {
@@ -1085,6 +1085,16 @@ fn mps_roundtrips_quadratic_rows_cones_offsets_and_semicontinuous_models() {
                 model.minimize(x).unwrap();
                 model.add_constraint(x.geq(1.0)).unwrap();
                 2.0
+            }
+            5 => {
+                // The result is 10 if `x` cannot be 0.
+                let x = model
+                    .add_variable(Variable::semicontinuous(2.0, 5.0))
+                    .unwrap();
+                let y = model.add_variable(Variable::continuous()).unwrap();
+                model.minimize(5.0 * x + 3.0 * y).unwrap();
+                model.add_constraint((x + y).geq(1.0)).unwrap();
+                3.0
             }
             _ => {
                 let x = model
