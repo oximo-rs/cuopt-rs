@@ -1,136 +1,152 @@
 # cuopt-rs
 
-Rust bindings to **NVIDIA cuOpt 26.10.x**, with two crates:
+<a href="https://github.com/oximo-rs/cuopt-rs/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/oximo-rs/cuopt-rs/ci.yml?branch=main&label=CI&logo=github" alt="CI">
+</a>
+<a href="https://docs.nvidia.com/cuopt/user-guide/latest/index.html">
+    <img src="https://img.shields.io/badge/cuOpt-26.10-76B900?logo=nvidia" alt="cuOpt 26.10">
+</a>
+<img src="https://img.shields.io/badge/rust-1.88%2B-E05D44?logo=rust" alt="Rust 1.88 or later">
+<a href="#license">
+    <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="License: MIT OR Apache-2.0">
+</a>
+<!-- Add these badges after the publication on crates.io:
+<a href="https://crates.io/crates/cuopt-rs">
+    <img src="https://img.shields.io/crates/v/cuopt-rs?logo=rust&color=E05D44" alt="crates.io version">
+</a>
+<a href="https://docs.rs/cuopt-rs">
+    <img src="https://docs.rs/cuopt-rs/badge.svg" alt="docs.rs">
+</a>
+-->
 
-| Crate       | Interface                                                                                                                           |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `cuopt-sys` | All functions, callback types, and constants from the mathematical optimization C API                                               |
-| `cuopt-rs`  | Validated sparse data, algebraic and conic builders, reusable CPU options, problem-bound solve sessions, and owned result snapshots |
+Rust bindings for [NVIDIA cuOpt](https://github.com/NVIDIA/cuopt), an optimization solver that runs on the GPU.
 
-Supports LP, MILP, QP, convex QCQP, and SOCP, including affine and rotated second-order cones. Supported solver/model combinations and convexity are checked by cuOpt. See [NVIDIA's C API](https://docs.nvidia.com/cuopt/user-guide/latest/cuopt-c/convex/convex-c-api.html) for native capabilities and restrictions.
+| You can solve | With |
+|---|---|
+| Linear problems (LP) | PDLP, dual simplex, primal simplex or barrier. The default runs some of them at the same time |
+| Integer problems (MILP) | Integer, binary and semi-continuous variables |
+| Convex quadratic problems (QP, QCQP) | Barrier |
+| Second-order cones (SOCP) | Barrier |
 
-## Installation and loading
+This is an independent project. It is not an NVIDIA product.
 
-Requires Rust 1.88 or later.
-
-Native execution requires Linux or WSL2, a supported NVIDIA GPU/driver, and an external cuOpt installation. Cargo does not download or build cuOpt. Follow [NVIDIA's C installation guide](https://docs.nvidia.com/cuopt/user-guide/latest/cuopt-c/quick-start.html) and [system requirements](https://docs.nvidia.com/cuopt/user-guide/latest/system-requirements.html). The mathopt component is sufficient; routing and server packages are unnecessary for these bindings.
-
-The safe interface targets the 32-bit integer / 64-bit float ABI. Width and release checks run before creating any native handles.
-
-Default: build-time linking to `libcuopt_mathopt.so`:
-
-```toml
-[dependencies]
-cuopt-rs = "0.1.0"
-```
-
-```bash
-export CUOPT_LIB_DIR=/absolute/path/to/cuopt/lib
-export LD_LIBRARY_PATH="$CUOPT_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-cargo run -p cuopt-rs --example algebraic
-```
-
-`CUOPT_LIB_DIR` adds a native linker search directory. The crate does not embed an rpath. Initialize with `CuOpt::new()?`.
-
-For builds without an installed native library:
-
-```toml
-[dependencies]
-cuopt-rs = { version = "0.1.0", default-features = false, features = ["runtime-loading"] }
-```
+## Quick start
 
 ```rust,no_run
-use cuopt_rs::CuOpt;
-# fn main() -> cuopt_rs::Result<()> {
-// SAFETY: select a trusted NVIDIA installation, including its dependencies.
-let context = unsafe { CuOpt::load("/absolute/path/to/libcuopt_mathopt.so") }?;
-println!("cuOpt {}", context.version());
-# Ok(())
-# }
+use cuopt_rs::{CuOpt, Model, SnapshotOptions, SolverOptions, Variable, parameters};
+
+fn main() -> cuopt_rs::Result<()> {
+    // Maximize 2x + 3y, with x + y <= 4, x >= 0 and 0 <= y <= 1.
+    let mut model = Model::new();
+    let x = model.add_variable(Variable::continuous())?;
+    let y = model.add_variable(Variable::continuous().bounds(0.0, 1.0))?;
+    model.maximize(2.0 * x + 3.0 * y)?;
+    let capacity = model.add_constraint((x + y).leq(4.0))?;
+
+    let mut options = SolverOptions::new();
+    options.set(parameters::TIME_LIMIT, 10.0)?;
+
+    let cuopt = CuOpt::new()?;
+    let mut problem = model.compile(&cuopt)?;
+    let solution = problem.solve_with_snapshot(&options, SnapshotOptions::ALL)?;
+
+    println!("status: {:?}", solution.termination_status()); // Optimal
+    if let Some(point) = solution.feasible_primal() {
+        println!("x = {}, y = {}", point.value(x)?, point.value(y)?); // 3 and 1
+    }
+    if let Some(dual) = solution.constraint_dual(capacity)? {
+        println!("dual value: {dual}"); // 2
+    }
+    Ok(())
+}
 ```
 
-Both crates have additive `linked` (default) and `runtime-loading` features. `CuOpt::new` is available with `linked`, and `CuOpt::load` with `runtime-loading`. With both enabled, either constructor is available and Linux builds link the native library. Use only `runtime-loading` to build without an installed library. The `libcuopt.so` umbrella file is a linker script, so runtime loading must select the actual mathopt shared object. Its dependencies must also be discoverable by the loader. Native objects retain their library while needed.
+[API.md](API.md) tells how to write a model, read the results, set the options, use starting points and callbacks, solve a model again, and use quadratic problems, cones, matrices and MPS files.
 
-## Modeling and solving
+More examples: [expressions](crates/cuopt-rs/examples/algebraic.rs), [sparse matrices](crates/cuopt-rs/examples/matrix.rs), [quadratic problems](crates/cuopt-rs/examples/quadratic.rs) and [cones](crates/cuopt-rs/examples/conic.rs).
 
-```rust
-use cuopt_rs::{Model, Variable};
-# fn main() -> cuopt_rs::Result<()> {
-let mut model = Model::new();
-let x = model.add_variable(Variable::binary())?;
-let y = model.add_variable(Variable::integer().bounds(0.0, 10.0))?;
-let row = model.add_constraint((x + y).geq(3.0))?;
-model.minimize(2.0 * x + y)?;
+## Install
 
-// Compile and inspect on the CPU, without loading cuOpt.
-let data = model.to_data()?;
-assert_eq!(data.linear().objective(), [2.0, 1.0]);
-assert_eq!(data.mapping().unwrap().native_row(row)?, 0);
-# Ok(())
-# }
+You need Linux or WSL2, Rust 1.88 or later, and an NVIDIA GPU to solve problems. Refer to [Without a GPU](#without-a-gpu) for the other possibilities.
+
+**1. Install cuOpt.** For CUDA 13, use `cu13`.
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python 'libcuopt-mathopt-cu12==26.10.*'
 ```
 
-Given a loaded `context`:
+NVIDIA also gives [other installation methods](https://docs.nvidia.com/cuopt/user-guide/latest/cuopt-c/quick-start.html).
+
+**2. Tell Cargo and the program where the library is.**
+
+```sh
+export CUOPT_LIB_DIR="$PWD/.venv/lib/python3.12/site-packages/libcuopt_mathopt/lib64"
+export LD_LIBRARY_PATH="$CUOPT_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+```
+
+**3. Add the crate.**
+
+```toml
+[dependencies]
+cuopt-rs = { git = "https://github.com/oximo-rs/cuopt-rs" }
+```
+
+### Load the library at run time
+
+With the feature `runtime-loading`, you can build a program on a computer that does not have cuOpt:
+
+```toml
+[dependencies]
+cuopt-rs = { git = "https://github.com/oximo-rs/cuopt-rs", default-features = false, features = ["runtime-loading"] }
+```
 
 ```rust,ignore
-use cuopt_rs::{SolverOptions, parameters};
-let mut options = SolverOptions::new();
-options.set(parameters::TIME_LIMIT, 30.0)?;
-let mut problem = model.to_data()?.compile(&context)?;
-let solution = problem.solve(&options)?;
-println!("{:?}", solution.termination_status());
-println!("x = {:?}", solution.value(x)?);
-println!("primal = {:?}", solution.primal_iterate());
+// SAFETY: this file is the library from NVIDIA.
+let cuopt = unsafe { CuOpt::load("/path/to/libcuopt_mathopt.so") }?;
 ```
 
-## QCQP and SOCP
+## Without a GPU
 
-Quadratic terms represent the literal polynomial `x' Q x`, without a factor of 1/2. Duplicate and symmetric triplets are combined. Convex quadratic inequalities use `.leq`/`.geq`, and quadratic equalities are rejected. Use `Method::Barrier` for QCQP/conic solves.
+You can build models, examine their data, and read or write MPS files. To solve, use a computer that has a GPU and runs `cuopt_grpc_server`:
 
-```rust
-use cuopt_rs::{Model, Variable};
-# fn main() -> cuopt_rs::Result<()> {
-let mut model = Model::new();
-let variables = model.add_variables([Variable::continuous(); 3])?;
-let (x, y, t) = (variables[0], variables[1], variables[2]);
-model.add_constraint((x * x + y * y).leq(4.0))?; // QCQP
-
-let cone = model.add_second_order_cone([x, y], t)?; // sqrt(x^2+y^2) <= t
-model.add_second_order_cone([x + 1.0, y - 2.0], t + 3.0)?; // affine SOCP
-model.add_rotated_second_order_cone([x, y], t, 1.0)?; // x^2+y^2 <= 2*t*1
-model.minimize((x - 1.0) * (x - 1.0) + y * y)?;
-# let _ = cone;
-# Ok(())
-# }
+```sh
+export CUOPT_REMOTE_HOST=192.168.1.20
+export CUOPT_REMOTE_PORT=5001
 ```
 
-## Starts, callbacks, and results
+## Known problems in cuOpt 26.10
 
-Use a session to bind starts and callbacks to one problem:
+| Problem in cuOpt | What this crate does |
+|---|---|
+| Incorrect dual values if presolve is on for a maximization LP ([#2146](https://github.com/NVIDIA/cuopt/issues/2146)) | Solves the opposite minimization, and corrects the signs |
+| A constraint without limits gives a NaN objective | Replaces it with an empty constraint |
+| A variable that is two times in a constraint stops the program ([#2482](https://github.com/NVIDIA/cuopt/issues/2482)) | Adds the coefficients together |
+| A solve changes a problem that has semi-continuous variables | Solves a copy |
+| A remote server ignores the starting points ([#2481](https://github.com/NVIDIA/cuopt/issues/2481)) | Nothing for now|
+| PDLP can give an incorrect `Optimal` result if a limit is 1e20 or more | Nothing: use `f64::INFINITY` for "no limit" |
+| For a maximization, the dual starting point must have the signs of a minimization | Nothing: give the opposite of the dual values |
 
-```rust,ignore
-options.set(parameters::METHOD, cuopt_rs::Method::Pdlp)?;
-let mut session = problem.session(&options)?; // copies current options
-session.set_pdlp_primal_start(initial_values)?;
-session.on_log(|line| { println!("{line}"); Ok(()) })?;
-let solution = session.solve()?;
-session.clear_starts();
-session.clear_callbacks()?;
-let next = session.solve()?;
+## Development
+
+These tests need no GPU and no cuOpt, but they need `clang`:
+
+```sh
+cargo test --workspace --no-default-features --features runtime-loading
 ```
 
-## GPU tests
+The tests that need a GPU do not run by default. To run them:
 
-The tests in `crates/cuopt-rs/tests/gpu.rs` solve problems with the real cuOpt library. They need an NVIDIA GPU, thus `cargo test` ignores them. To run them:
-
-```bash
-export CUOPT_LIBRARY_PATH=/absolute/path/to/libcuopt_mathopt.so
-cargo gpu-test                 # all the tests that load the library at runtime
+```sh
+export CUOPT_LIBRARY_PATH=/path/to/libcuopt_mathopt.so
+cargo gpu-test                 # all of them
 cargo gpu-test maximization    # only the tests that have this text in their name
 ```
 
-The test `linked_and_runtime_contexts_coexist` also links to the library. To include it, set `CUOPT_LIB_DIR` and `LD_LIBRARY_PATH` as in the installation section, and run `cargo test -p cuopt-rs --all-features --test gpu -- --ignored`.
+`cargo xtask bindings` makes the declarations of `cuopt-sys` again from the NVIDIA headers. Refer to [the notes about the headers](crates/cuopt-sys/vendor/README.md).
 
 ## License
 
-New code is dual licensed under MIT or Apache-2.0. Vendored NVIDIA headers and generated declarations retain Apache-2.0 notices. See `LICENSE-MIT`, `LICENSE-APACHE`, and vendored notices. This is an independent Rust binding project.
+MIT OR Apache-2.0. Refer to [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
+
+The NVIDIA headers in `crates/cuopt-sys/vendor` and the declarations made from them have the Apache-2.0 license. cuOpt is not part of this repository and has its own license.
