@@ -1,7 +1,7 @@
 //! Typed keys for common settings.
 //! Named access on `SolverOptions` covers every native parameter.
 
-use crate::{Method, PdlpPrecision, Presolve};
+use crate::{Method, PdlpPrecision, Presolve, sys};
 use std::{borrow::Cow, ffi::CStr, marker::PhantomData};
 
 #[derive(Debug)]
@@ -29,30 +29,36 @@ impl<T> Parameter<T> {
     }
 }
 
-pub const TIME_LIMIT: Parameter<f64> = Parameter::new(c"time_limit");
-pub const ITERATION_LIMIT: Parameter<i32> = Parameter::new(c"iteration_limit");
-pub const WORK_LIMIT: Parameter<f64> = Parameter::new(c"work_limit");
-pub const NODE_LIMIT: Parameter<i32> = Parameter::new(c"node_limit");
-pub const METHOD: Parameter<Method> = Parameter::new(c"method");
-pub const PRESOLVE: Parameter<Presolve> = Parameter::new(c"presolve");
-pub const PDLP_PRECISION: Parameter<PdlpPrecision> = Parameter::new(c"pdlp_precision");
-pub const LOG_TO_CONSOLE: Parameter<bool> = Parameter::new(c"log_to_console");
-pub const LOG_FILE: Parameter<String> = Parameter::new(c"log_file");
-pub const NUM_CPU_THREADS: Parameter<i32> = Parameter::new(c"num_cpu_threads");
-pub const NUM_GPUS: Parameter<i32> = Parameter::new(c"num_gpus");
-pub const RANDOM_SEED: Parameter<i32> = Parameter::new(c"random_seed");
-pub const MIP_RELATIVE_GAP: Parameter<f64> = Parameter::new(c"mip_relative_gap");
-pub const MIP_ABSOLUTE_GAP: Parameter<f64> = Parameter::new(c"mip_absolute_gap");
-pub const MIP_HEURISTICS_ONLY: Parameter<bool> = Parameter::new(c"mip_heuristics_only");
-pub const ABSOLUTE_PRIMAL_TOLERANCE: Parameter<f64> = Parameter::new(c"absolute_primal_tolerance");
-pub const ABSOLUTE_DUAL_TOLERANCE: Parameter<f64> = Parameter::new(c"absolute_dual_tolerance");
+pub const TIME_LIMIT: Parameter<f64> = Parameter::new(sys::CUOPT_TIME_LIMIT);
+pub const ITERATION_LIMIT: Parameter<i32> = Parameter::new(sys::CUOPT_ITERATION_LIMIT);
+pub const WORK_LIMIT: Parameter<f64> = Parameter::new(sys::CUOPT_WORK_LIMIT);
+pub const NODE_LIMIT: Parameter<i32> = Parameter::new(sys::CUOPT_NODE_LIMIT);
+pub const METHOD: Parameter<Method> = Parameter::new(sys::CUOPT_METHOD);
+pub const PRESOLVE: Parameter<Presolve> = Parameter::new(sys::CUOPT_PRESOLVE);
+pub const PDLP_PRECISION: Parameter<PdlpPrecision> = Parameter::new(sys::CUOPT_PDLP_PRECISION);
+pub const LOG_TO_CONSOLE: Parameter<bool> = Parameter::new(sys::CUOPT_LOG_TO_CONSOLE);
+pub const LOG_FILE: Parameter<String> = Parameter::new(sys::CUOPT_LOG_FILE);
+pub const NUM_CPU_THREADS: Parameter<i32> = Parameter::new(sys::CUOPT_NUM_CPU_THREADS);
+pub const NUM_GPUS: Parameter<i32> = Parameter::new(sys::CUOPT_NUM_GPUS);
+pub const RANDOM_SEED: Parameter<i32> = Parameter::new(sys::CUOPT_RANDOM_SEED);
+pub const MIP_RELATIVE_GAP: Parameter<f64> = Parameter::new(sys::CUOPT_MIP_RELATIVE_GAP);
+pub const MIP_ABSOLUTE_GAP: Parameter<f64> = Parameter::new(sys::CUOPT_MIP_ABSOLUTE_GAP);
+pub const MIP_HEURISTICS_ONLY: Parameter<bool> = Parameter::new(sys::CUOPT_MIP_HEURISTICS_ONLY);
+pub const ABSOLUTE_PRIMAL_TOLERANCE: Parameter<f64> =
+    Parameter::new(sys::CUOPT_ABSOLUTE_PRIMAL_TOLERANCE);
+pub const ABSOLUTE_DUAL_TOLERANCE: Parameter<f64> =
+    Parameter::new(sys::CUOPT_ABSOLUTE_DUAL_TOLERANCE);
 
-pub const RELATIVE_PRIMAL_TOLERANCE: Parameter<f64> = Parameter::new(c"relative_primal_tolerance");
-pub const RELATIVE_DUAL_TOLERANCE: Parameter<f64> = Parameter::new(c"relative_dual_tolerance");
-pub const ABSOLUTE_GAP_TOLERANCE: Parameter<f64> = Parameter::new(c"absolute_gap_tolerance");
-pub const RELATIVE_GAP_TOLERANCE: Parameter<f64> = Parameter::new(c"relative_gap_tolerance");
-pub const DUAL_POSTSOLVE: Parameter<bool> = Parameter::new(c"dual_postsolve");
-pub const SEQUENCE_SOLVE: Parameter<bool> = Parameter::new(c"sequence_solve");
+pub const RELATIVE_PRIMAL_TOLERANCE: Parameter<f64> =
+    Parameter::new(sys::CUOPT_RELATIVE_PRIMAL_TOLERANCE);
+pub const RELATIVE_DUAL_TOLERANCE: Parameter<f64> =
+    Parameter::new(sys::CUOPT_RELATIVE_DUAL_TOLERANCE);
+pub const ABSOLUTE_GAP_TOLERANCE: Parameter<f64> =
+    Parameter::new(sys::CUOPT_ABSOLUTE_GAP_TOLERANCE);
+pub const RELATIVE_GAP_TOLERANCE: Parameter<f64> =
+    Parameter::new(sys::CUOPT_RELATIVE_GAP_TOLERANCE);
+pub const DUAL_POSTSOLVE: Parameter<bool> = Parameter::new(sys::CUOPT_DUAL_POSTSOLVE);
+pub const SEQUENCE_SOLVE: Parameter<bool> = Parameter::new(sys::CUOPT_SEQUENCE_SOLVE);
 
 mod private {
     pub trait Sealed {}
