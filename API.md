@@ -48,10 +48,10 @@ Always examine the status first. An infeasible problem is not an `Error`.
 | The value of a variable | `solution.feasible_primal()`, then `point.value(x)?` |
 | The objective value | `solution.objective_value()` |
 | The dual value of a constraint | `solution.constraint_dual(row)?` |
-| The reduced costs | `solution.reduced_costs()`, then `costs[x.index()]` |
+| The reduced costs | `solution.reduced_costs()?`, then `costs[x.index()]` |
 | The gap and the bound of a MIP | `solution.mip_gap()` and `solution.solution_bound()` |
 
-Most of these methods give an `Option`. The value is `None` if cuOpt did not calculate it, or if you did not request it.
+For the dual values and the reduced costs, the error tells why there is no value. The other values are an `Option`: they are `None` if cuOpt did not calculate them.
 
 By default, a solve copies only the values of the variables. For the dual values and the reduced costs, use `solve_with_snapshot` with `SnapshotOptions::ALL`. A problem with integer variables has no dual values.
 

@@ -54,9 +54,7 @@ fn main() -> cuopt_rs::Result<()> {
     if let Some(point) = solution.feasible_primal() {
         println!("x = {}, y = {}", point.value(x)?, point.value(y)?); // 3 and 1
     }
-    if let Some(dual) = solution.constraint_dual(capacity)? {
-        println!("dual value: {dual}"); // 2
-    }
+    println!("dual value: {}", solution.constraint_dual(capacity)?); // 2
     Ok(())
 }
 ```
