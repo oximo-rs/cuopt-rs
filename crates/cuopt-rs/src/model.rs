@@ -423,6 +423,7 @@ impl Mul<LinearExpr> for VariableId {
     }
 }
 
+// `left + right` and `left - right`. The result is a `QuadraticExpr`.
 macro_rules! quadratic_rhs {
     ($left:ty, $right:ty) => {
         impl Add<$right> for $left {
@@ -445,6 +446,8 @@ quadratic_rhs!(LinearExpr, QuadraticExpr);
 quadratic_rhs!(LinearExpr, &QuadraticExpr);
 quadratic_rhs!(&LinearExpr, QuadraticExpr);
 quadratic_rhs!(&LinearExpr, &QuadraticExpr);
+
+// `number + right`, `number - right` and `number * right`. The number is an `f64`.
 macro_rules! scalar_lhs {
     ($right:ty, $output:ty) => {
         impl Add<$right> for f64 {
