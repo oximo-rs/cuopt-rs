@@ -331,11 +331,7 @@ impl Problem {
         let rows = self.num_linear_constraints()?;
         let columns = self.num_variables()?;
         let nnz = size(self.integer_attribute(ProblemIntAttribute::NumNonzeros)?)?;
-        let mut offsets = vec![
-            0;
-            rows.checked_add(1)
-                .ok_or_else(|| invalid("row count overflow"))?
-        ];
+        let mut offsets = vec![0; rows + 1];
         let mut indices = vec![0; nnz];
         let mut values = vec![0.0; nnz];
         check(
@@ -357,12 +353,7 @@ impl Problem {
         let rows = self.num_linear_constraints()?;
         let columns = self.num_variables()?;
         let nnz = size(self.integer_attribute(ProblemIntAttribute::NumNonzeros)?)?;
-        let mut offsets = vec![
-            0;
-            columns
-                .checked_add(1)
-                .ok_or_else(|| invalid("column count overflow"))?
-        ];
+        let mut offsets = vec![0; columns + 1];
         let mut indices = vec![0; nnz];
         let mut values = vec![0.0; nnz];
         check(
@@ -457,11 +448,7 @@ impl Problem {
         if self.is_mip()? {
             return Err(invalid("mixed-integer quadratic models are unsupported"));
         }
-        count(
-            self.num_constraints()?
-                .checked_add(1)
-                .ok_or_else(|| invalid("constraint count overflow"))?,
-        )?;
+        count(self.num_constraints()? + 1)?;
         if self.resource.poisoned.get() {
             return Err(invalid(
                 "a failed native mutation requires recompiling the problem",
