@@ -121,6 +121,7 @@ export CUOPT_REMOTE_PORT=5001
 | A constraint without limits gives a NaN objective | Replaces it with an empty constraint |
 | A variable that is two times in a constraint stops the program ([#2482](https://github.com/NVIDIA/cuopt/issues/2482)) | Adds the coefficients together |
 | A solve changes a problem that has semi-continuous variables | Solves a copy |
+| If the status of a quadratic problem is not `Optimal`, cuOpt can write more values than there are variables, and stop the program | Does not read these values |
 | A remote server ignores the starting points ([#2481](https://github.com/NVIDIA/cuopt/issues/2481)) | Nothing for now|
 | PDLP can give an incorrect `Optimal` result if a limit is 1e20 or more | Nothing: use `f64::INFINITY` for "no limit" |
 | For a maximization, the dual starting point must have the signs of a minimization | Nothing: give the opposite of the dual values |
