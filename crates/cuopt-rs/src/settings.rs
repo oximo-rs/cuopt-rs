@@ -8,7 +8,10 @@ use crate::{
     data::finite,
     error::{check, check_with, count, invalid},
     native,
-    parameters::{Parameter, ParameterValue},
+    parameters::{
+        Parameter, ParameterValue,
+        private::{self, Convert, Value},
+    },
 };
 use std::{
     borrow::Cow,
@@ -17,13 +20,6 @@ use std::{
     rc::Rc,
     sync::Mutex,
 };
-
-#[derive(Clone, Debug)]
-enum Value {
-    Integer(i32),
-    Float(f64),
-    String(CString),
-}
 
 /// CPU-only, cloneable solver configuration. Unset keys use native defaults.
 /// Range/name validation by cuOpt occurs at `validate` or solve time.
@@ -37,12 +33,12 @@ impl SolverOptions {
     }
 
     pub fn set<T: ParameterValue>(&mut self, parameter: Parameter<T>, value: T) -> Result<()> {
-        T::set(self, parameter.name(), value)
+        self.insert(Cow::Borrowed(parameter.name()), value)
     }
 
     /// Return the explicitly configured value; `None` means use cuOpt's default.
     pub fn get<T: ParameterValue>(&self, parameter: Parameter<T>) -> Result<Option<T>> {
-        T::get(self, parameter.name())
+        self.find(parameter.name())
     }
 
     /// Query cuOpt's effective value, including native defaults and native parsing.
@@ -52,19 +48,19 @@ impl SolverOptions {
         context: &CuOpt,
         parameter: Parameter<T>,
     ) -> Result<T> {
-        T::read(context, self, parameter.name())
+        NativeSettings::new(context.backend.clone(), self)?.read(parameter.name())
     }
 
     pub fn effective_integer(&self, context: &CuOpt, name: &str) -> Result<i32> {
-        NativeSettings::new(context.backend.clone(), self)?.integer(&CString::new(name)?)
+        NativeSettings::new(context.backend.clone(), self)?.read(&CString::new(name)?)
     }
 
     pub fn effective_float(&self, context: &CuOpt, name: &str) -> Result<f64> {
-        NativeSettings::new(context.backend.clone(), self)?.float(&CString::new(name)?)
+        NativeSettings::new(context.backend.clone(), self)?.read(&CString::new(name)?)
     }
 
     pub fn effective_string(&self, context: &CuOpt, name: &str) -> Result<String> {
-        NativeSettings::new(context.backend.clone(), self)?.string(&CString::new(name)?)
+        NativeSettings::new(context.backend.clone(), self)?.read(&CString::new(name)?)
     }
 
     pub fn unset<T>(&mut self, parameter: Parameter<T>) {
@@ -77,74 +73,40 @@ impl SolverOptions {
     }
 
     pub fn set_integer(&mut self, name: &str, value: i32) -> Result<()> {
-        self.set_integer_cstr(Cow::Owned(CString::new(name)?), value)
+        self.insert(Cow::Owned(CString::new(name)?), value)
     }
 
     pub fn integer(&self, name: &str) -> Result<Option<i32>> {
-        self.integer_cstr(&CString::new(name)?)
-    }
-
-    pub(crate) fn set_integer_cstr(&mut self, name: Cow<'static, CStr>, value: i32) -> Result<()> {
-        self.insert(name, Value::Integer(value))
-    }
-
-    pub(crate) fn integer_cstr(&self, name: &CStr) -> Result<Option<i32>> {
-        match self.values.get(name) {
-            None => Ok(None),
-            Some(Value::Integer(value)) => Ok(Some(*value)),
-            _ => Err(invalid("parameter is not configured as an integer")),
-        }
+        self.find(&CString::new(name)?)
     }
 
     pub fn set_float(&mut self, name: &str, value: f64) -> Result<()> {
-        self.set_float_cstr(Cow::Owned(CString::new(name)?), value)
+        self.insert(Cow::Owned(CString::new(name)?), value)
     }
 
     pub fn float(&self, name: &str) -> Result<Option<f64>> {
-        self.float_cstr(&CString::new(name)?)
-    }
-
-    pub(crate) fn set_float_cstr(&mut self, name: Cow<'static, CStr>, value: f64) -> Result<()> {
-        if value.is_nan() {
-            return Err(invalid("parameter value cannot be NaN"));
-        }
-        self.insert(name, Value::Float(value))
-    }
-
-    pub(crate) fn float_cstr(&self, name: &CStr) -> Result<Option<f64>> {
-        match self.values.get(name) {
-            None => Ok(None),
-            Some(Value::Float(value)) => Ok(Some(*value)),
-            _ => Err(invalid("parameter is not configured as a float")),
-        }
+        self.find(&CString::new(name)?)
     }
 
     pub fn set_string(&mut self, name: &str, value: &str) -> Result<()> {
-        self.set_string_cstr(Cow::Owned(CString::new(name)?), value)
+        self.insert(Cow::Owned(CString::new(name)?), value.to_owned())
     }
 
     pub fn string(&self, name: &str) -> Result<Option<String>> {
-        self.string_cstr(&CString::new(name)?)
+        self.find(&CString::new(name)?)
     }
 
-    pub(crate) fn set_string_cstr(&mut self, name: Cow<'static, CStr>, value: &str) -> Result<()> {
-        self.insert(name, Value::String(CString::new(value)?))
-    }
-
-    pub(crate) fn string_cstr(&self, name: &CStr) -> Result<Option<String>> {
-        match self.values.get(name) {
-            None => Ok(None),
-            Some(Value::String(value)) => Ok(Some(value.to_string_lossy().into_owned())),
-            _ => Err(invalid("parameter is not configured as a string")),
-        }
-    }
-
-    fn insert(&mut self, name: Cow<'static, CStr>, value: Value) -> Result<()> {
+    fn insert(&mut self, name: Cow<'static, CStr>, value: impl Convert) -> Result<()> {
+        let value = value.into_value()?;
         if name.to_bytes().is_empty() {
             return Err(invalid("parameter name cannot be empty"));
         }
         self.values.insert(name, value);
         Ok(())
+    }
+
+    fn find<T: Convert>(&self, name: &CStr) -> Result<Option<T>> {
+        self.values.get(name).map(T::from_value).transpose()
     }
 
     pub fn validate(&self, context: &CuOpt) -> Result<()> {
@@ -524,6 +486,14 @@ impl NativeSettings {
         // The session already examined the length and the values.
         check_with(operation, code, || {
             "a starting point needs a GPU in this computer".into()
+        })
+    }
+
+    fn read<T: Convert>(&self, name: &CStr) -> Result<T> {
+        T::from_value(&match T::KIND {
+            private::Kind::Integer => Value::Integer(self.integer(name)?),
+            private::Kind::Float => Value::Float(self.float(name)?),
+            private::Kind::String => Value::String(CString::new(self.string(name)?)?),
         })
     }
 

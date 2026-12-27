@@ -2,7 +2,7 @@
 //! Named access on `SolverOptions` covers every native parameter.
 
 use crate::{Method, PdlpPrecision, Presolve, sys};
-use std::{borrow::Cow, ffi::CStr, marker::PhantomData};
+use std::{ffi::CStr, marker::PhantomData};
 
 #[derive(Debug)]
 pub struct Parameter<T> {
@@ -60,129 +60,110 @@ pub const RELATIVE_GAP_TOLERANCE: Parameter<f64> =
 pub const DUAL_POSTSOLVE: Parameter<bool> = Parameter::new(sys::CUOPT_DUAL_POSTSOLVE);
 pub const SEQUENCE_SOLVE: Parameter<bool> = Parameter::new(sys::CUOPT_SEQUENCE_SOLVE);
 
-mod private {
-    pub trait Sealed {}
-    impl Sealed for i32 {}
-    impl Sealed for f64 {}
-    impl Sealed for bool {}
-    impl Sealed for String {}
-    impl Sealed for crate::Method {}
-    impl Sealed for crate::Presolve {}
-    impl Sealed for crate::PdlpPrecision {}
+pub(crate) mod private {
+    use crate::{Result, error::invalid};
+    use std::ffi::CString;
+
+    /// A value in one of the three types that cuOpt accepts.
+    #[derive(Clone, Debug)]
+    pub enum Value {
+        Integer(i32),
+        Float(f64),
+        String(CString),
+    }
+
+    #[derive(Clone, Copy)]
+    pub enum Kind {
+        Integer,
+        Float,
+        String,
+    }
+
+    /// Changes a Rust type into one of the types of cuOpt, and the opposite.
+    pub trait Convert: Sized {
+        const KIND: Kind;
+        fn into_value(self) -> Result<Value>;
+        fn from_value(value: &Value) -> Result<Self>;
+    }
+
+    impl Convert for i32 {
+        const KIND: Kind = Kind::Integer;
+
+        fn into_value(self) -> Result<Value> {
+            Ok(Value::Integer(self))
+        }
+
+        fn from_value(value: &Value) -> Result<Self> {
+            match value {
+                Value::Integer(value) => Ok(*value),
+                _ => Err(invalid("parameter is not configured as an integer")),
+            }
+        }
+    }
+
+    impl Convert for f64 {
+        const KIND: Kind = Kind::Float;
+
+        fn into_value(self) -> Result<Value> {
+            if self.is_nan() {
+                return Err(invalid("parameter value cannot be NaN"));
+            }
+            Ok(Value::Float(self))
+        }
+
+        fn from_value(value: &Value) -> Result<Self> {
+            match value {
+                Value::Float(value) => Ok(*value),
+                _ => Err(invalid("parameter is not configured as a float")),
+            }
+        }
+    }
+
+    impl Convert for String {
+        const KIND: Kind = Kind::String;
+
+        fn into_value(self) -> Result<Value> {
+            Ok(Value::String(CString::new(self)?))
+        }
+
+        fn from_value(value: &Value) -> Result<Self> {
+            match value {
+                Value::String(value) => Ok(value.to_string_lossy().into_owned()),
+                _ => Err(invalid("parameter is not configured as a string")),
+            }
+        }
+    }
+
+    /// For the types that are integers in cuOpt.
+    macro_rules! convert_as_integer {
+        ($type:ty, $to_integer:expr, $from_integer:expr) => {
+            impl Convert for $type {
+                const KIND: Kind = Kind::Integer;
+
+                fn into_value(self) -> Result<Value> {
+                    $to_integer(self).into_value()
+                }
+
+                fn from_value(value: &Value) -> Result<Self> {
+                    i32::from_value(value).and_then($from_integer)
+                }
+            }
+        };
+    }
+    convert_as_integer!(bool, i32::from, |value| Ok(value != 0));
+    convert_as_integer!(crate::Method, crate::Method::raw, crate::Method::from_raw);
+    convert_as_integer!(
+        crate::Presolve,
+        crate::Presolve::raw,
+        crate::Presolve::from_raw
+    );
+    convert_as_integer!(
+        crate::PdlpPrecision,
+        crate::PdlpPrecision::raw,
+        crate::PdlpPrecision::from_raw
+    );
 }
 
 /// Supported typed setting values. Implementations are sealed to preserve validation.
-pub trait ParameterValue: private::Sealed + Sized {
-    #[doc(hidden)]
-    fn set(
-        settings: &mut crate::SolverOptions,
-        name: &'static CStr,
-        value: Self,
-    ) -> crate::Result<()>;
-    #[doc(hidden)]
-    fn get(settings: &crate::SolverOptions, name: &CStr) -> crate::Result<Option<Self>>;
-    #[doc(hidden)]
-    fn read(
-        context: &crate::CuOpt,
-        options: &crate::SolverOptions,
-        name: &CStr,
-    ) -> crate::Result<Self>;
-}
-impl ParameterValue for i32 {
-    fn set(s: &mut crate::SolverOptions, n: &'static CStr, v: Self) -> crate::Result<()> {
-        s.set_integer_cstr(Cow::Borrowed(n), v)
-    }
-
-    fn get(s: &crate::SolverOptions, n: &CStr) -> crate::Result<Option<Self>> {
-        s.integer_cstr(n)
-    }
-
-    fn read(
-        context: &crate::CuOpt,
-        options: &crate::SolverOptions,
-        name: &CStr,
-    ) -> crate::Result<Self> {
-        crate::settings::NativeSettings::new(context.backend.clone(), options)?.integer(name)
-    }
-}
-impl ParameterValue for f64 {
-    fn set(s: &mut crate::SolverOptions, n: &'static CStr, v: Self) -> crate::Result<()> {
-        s.set_float_cstr(Cow::Borrowed(n), v)
-    }
-
-    fn get(s: &crate::SolverOptions, n: &CStr) -> crate::Result<Option<Self>> {
-        s.float_cstr(n)
-    }
-
-    fn read(
-        context: &crate::CuOpt,
-        options: &crate::SolverOptions,
-        name: &CStr,
-    ) -> crate::Result<Self> {
-        crate::settings::NativeSettings::new(context.backend.clone(), options)?.float(name)
-    }
-}
-
-impl ParameterValue for bool {
-    fn set(s: &mut crate::SolverOptions, n: &'static CStr, v: Self) -> crate::Result<()> {
-        s.set_integer_cstr(Cow::Borrowed(n), i32::from(v))
-    }
-
-    fn get(s: &crate::SolverOptions, n: &CStr) -> crate::Result<Option<Self>> {
-        Ok(s.integer_cstr(n)?.map(|value| value != 0))
-    }
-
-    fn read(
-        context: &crate::CuOpt,
-        options: &crate::SolverOptions,
-        name: &CStr,
-    ) -> crate::Result<Self> {
-        Ok(
-            crate::settings::NativeSettings::new(context.backend.clone(), options)?
-                .integer(name)?
-                != 0,
-        )
-    }
-}
-impl ParameterValue for String {
-    fn set(s: &mut crate::SolverOptions, n: &'static CStr, v: Self) -> crate::Result<()> {
-        s.set_string_cstr(Cow::Borrowed(n), &v)
-    }
-
-    fn get(s: &crate::SolverOptions, n: &CStr) -> crate::Result<Option<Self>> {
-        s.string_cstr(n)
-    }
-
-    fn read(
-        context: &crate::CuOpt,
-        options: &crate::SolverOptions,
-        name: &CStr,
-    ) -> crate::Result<Self> {
-        crate::settings::NativeSettings::new(context.backend.clone(), options)?.string(name)
-    }
-}
-macro_rules! enum_value {
-    ($t:ty) => {
-        impl ParameterValue for $t {
-            fn set(s: &mut crate::SolverOptions, n: &'static CStr, v: Self) -> crate::Result<()> {
-                s.set_integer_cstr(Cow::Borrowed(n), v.raw())
-            }
-            fn get(s: &crate::SolverOptions, n: &CStr) -> crate::Result<Option<Self>> {
-                s.integer_cstr(n)?.map(Self::from_raw).transpose()
-            }
-            fn read(
-                context: &crate::CuOpt,
-                options: &crate::SolverOptions,
-                name: &CStr,
-            ) -> crate::Result<Self> {
-                Self::from_raw(
-                    crate::settings::NativeSettings::new(context.backend.clone(), options)?
-                        .integer(name)?,
-                )
-            }
-        }
-    };
-}
-enum_value!(Method);
-enum_value!(Presolve);
-enum_value!(PdlpPrecision);
+pub trait ParameterValue: private::Convert {}
+impl<T: private::Convert> ParameterValue for T {}
