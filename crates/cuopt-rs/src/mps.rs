@@ -1,9 +1,10 @@
 //! Safe MPS export using a temporary file and atomic destination replacement.
 
-use crate::{Result, error::invalid};
+use crate::{Bounds, Result, error::invalid};
 use std::{
     borrow::Cow,
     collections::HashSet,
+    fmt::Write as _,
     fs::{self, OpenOptions},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -25,6 +26,7 @@ pub(crate) fn write(
     destination: &Path,
     linear_rows: usize,
     quadratic_rows: usize,
+    semicontinuous: &[(String, Bounds)],
     export: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<()> {
     if destination.file_name().is_none() {
@@ -52,6 +54,11 @@ pub(crate) fn write(
         {
             fs::write(&temporary.0, repaired)?;
         }
+    }
+    if !semicontinuous.is_empty() {
+        let original = fs::read_to_string(&temporary.0)?;
+        let repaired = repair_semicontinuous_bounds(&original, semicontinuous)?;
+        fs::write(&temporary.0, repaired)?;
     }
     fs::rename(&temporary.0, destination)?;
 
@@ -143,9 +150,64 @@ fn repair_quadratic_names(
     Ok(Cow::Owned(repaired))
 }
 
+/// Replaces the bounds of the semi-continuous variables. `SC` is the type of the upper bound.
+///
+/// cuOpt 26.10 writes these variables as continuous variables, which cannot be 0 if the lower bound
+/// is more than 0. Issue: https://github.com/NVIDIA/cuopt/issues/2492
+fn repair_semicontinuous_bounds(text: &str, variables: &[(String, Bounds)]) -> Result<String> {
+    let names: HashSet<_> = variables.iter().map(|(name, _)| name.as_str()).collect();
+    let mut repaired = String::with_capacity(text.len());
+    let mut in_bounds = false;
+    let mut found = false;
+    for line in text.split_inclusive('\n') {
+        if !line.starts_with(char::is_whitespace) {
+            in_bounds = line.trim_end() == "BOUNDS";
+            repaired.push_str(line);
+            if in_bounds {
+                found = true;
+                for (name, bounds) in variables {
+                    let _ = writeln!(repaired, " LO BOUND1    {name} {}", bounds.lower);
+                    let _ = writeln!(repaired, " SC BOUND1    {name} {}", bounds.upper);
+                }
+            }
+            continue;
+        }
+        // The fields are the type, the name of the bounds, the variable and the value.
+        let variable = line.split_whitespace().nth(2);
+        if !(in_bounds && variable.is_some_and(|name| names.contains(name))) {
+            repaired.push_str(line);
+        }
+    }
+    if !found {
+        return Err(invalid("native MPS export has no bounds section"));
+    }
+
+    Ok(repaired)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn semicontinuous_variables_have_the_bound_type_sc() {
+        let text = "NAME p\nROWS\n N OBJ\n G R0\nCOLUMNS\n    C0 R0 1\n    C10 R0 1\nRHS\n    RHS1      R0 1\nBOUNDS\n LO BOUND1    C0 2\n UP BOUND1    C0 10\n FX BOUND1    C1 5\n UP BOUND1    C10 4\nENDATA\n";
+        let variables = [
+            ("C0".to_owned(), Bounds::new(2.0, 10.0)),
+            ("C1".to_owned(), Bounds::new(5.0, 5.0)),
+        ];
+        let repaired = repair_semicontinuous_bounds(text, &variables).unwrap();
+        let expected = text.replace(
+            " LO BOUND1    C0 2\n UP BOUND1    C0 10\n FX BOUND1    C1 5\n",
+            " LO BOUND1    C0 2\n SC BOUND1    C0 10\n LO BOUND1    C1 5\n SC BOUND1    C1 5\n",
+        );
+        assert_eq!(repaired, expected);
+        assert_eq!(
+            repair_semicontinuous_bounds(&repaired, &variables).unwrap(),
+            expected
+        );
+        assert!(repair_semicontinuous_bounds("NAME p\nENDATA\n", &variables).is_err());
+    }
 
     #[test]
     fn repairs_only_missing_names_and_rejects_ambiguous_exports() {
@@ -173,7 +235,7 @@ mod tests {
         let destination = directory.join("model.mps");
         fs::write(&destination, "original").unwrap();
         assert!(
-            write(&destination, 0, 1, |path| {
+            write(&destination, 0, 1, &[], |path| {
                 fs::write(path, "broken")?;
                 Ok(())
             })

@@ -389,13 +389,35 @@ impl Problem {
         )?))
     }
 
+    /// The name in an MPS file and the bounds of each semi-continuous variable.
+    fn semicontinuous_variables(&self) -> Result<Vec<(String, Bounds)>> {
+        let types = self.variable_types()?;
+        if !types.contains(&VariableType::SemiContinuous) {
+            return Ok(Vec::new());
+        }
+        let names = self.names(ProblemNames::Variables)?;
+        let bounds = self.variable_bounds()?;
+        Ok((0..types.len())
+            .filter(|&index| types[index] == VariableType::SemiContinuous)
+            .map(|index| {
+                let name = match &names {
+                    Some(names) => names[index].clone(),
+                    // cuOpt gives this name to a variable without a name.
+                    None => format!("C{index}"),
+                };
+                (name, bounds[index])
+            })
+            .collect())
+    }
+
     /// Write MPS transactionally.
     pub fn write_mps(&self, path: impl AsRef<Path>) -> Result<()> {
         crate::backend::check_reentry()?;
         let linear = self.num_linear_constraints()?;
         let quadratic =
             size(self.integer_attribute(ProblemIntAttribute::NumQuadraticConstraints)?)?;
-        crate::mps::write(path.as_ref(), linear, quadratic, |temporary| {
+        let semi = self.semicontinuous_variables()?;
+        crate::mps::write(path.as_ref(), linear, quadratic, &semi, |temporary| {
             let path = path_string(temporary)?;
             check(
                 "cuOptWriteProblem",
