@@ -719,21 +719,8 @@ impl Default for Model {
 }
 impl Model {
     pub fn new() -> Self {
-        let identity = loop {
-            let value = NEXT_MODEL.load(Ordering::Relaxed);
-            let next = value
-                .checked_add(1)
-                .expect("model identity space exhausted");
-            if NEXT_MODEL
-                .compare_exchange_weak(value, next, Ordering::Relaxed, Ordering::Relaxed)
-                .is_ok()
-            {
-                break value;
-            }
-        };
-
         Self {
-            identity,
+            identity: NEXT_MODEL.fetch_add(1, Ordering::Relaxed),
             variables: Vec::new(),
             constraints: Vec::new(),
             objective: Normalized {
