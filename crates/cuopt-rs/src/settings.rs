@@ -373,18 +373,19 @@ impl SolveSession<'_> {
             settings.attach_callbacks(callbacks.clone())?;
         }
 
+        let api = self.problem.resource.handle.backend.table;
         if let Some(values) = &self.primal {
-            settings.add_buffer(values.clone(), 0)?;
+            let set = api.cuOptSetInitialPrimalSolution;
+            settings.add_start("cuOptSetInitialPrimalSolution", set, values.clone())?;
         }
-
         if let Some(values) = &self.dual
             && !values.is_empty()
         {
-            settings.add_buffer(values.clone(), 1)?;
+            let set = api.cuOptSetInitialDualSolution;
+            settings.add_start("cuOptSetInitialDualSolution", set, values.clone())?;
         }
-
         for values in &self.mip_starts {
-            settings.add_buffer(values.clone(), 2)?;
+            settings.add_start("cuOptAddMIPStart", api.cuOptAddMIPStart, values.clone())?;
         }
         self.problem.solve_native(&settings, self.snapshot)
     }
@@ -400,6 +401,8 @@ fn validate_start(values: &[f64], expected: usize) -> Result<()> {
     }
     Ok(())
 }
+
+type SetStart = unsafe extern "C" fn(crate::sys::cuOptSolverSettings, *const f64, i32) -> i32;
 
 pub(crate) struct NativeSettings {
     pub handle: Handle,
@@ -505,35 +508,19 @@ impl NativeSettings {
         Ok(())
     }
 
-    fn add_buffer(&mut self, values: Rc<Vec<f64>>, kind: u8) -> Result<()> {
+    fn add_start(
+        &mut self,
+        operation: &'static str,
+        set: SetStart,
+        values: Rc<Vec<f64>>,
+    ) -> Result<()> {
         let pointer = values.as_ptr();
         let n = count(values.len())?;
 
         // One native handle is used for one synchronous solve.
         self.handle.retain(values);
-        let (operation, code) = match kind {
-            0 => (
-                "cuOptSetInitialPrimalSolution",
-                native!(
-                    self.handle.backend,
-                    cuOptSetInitialPrimalSolution(self.handle.raw(), pointer, n)
-                ),
-            ),
-            1 => (
-                "cuOptSetInitialDualSolution",
-                native!(
-                    self.handle.backend,
-                    cuOptSetInitialDualSolution(self.handle.raw(), pointer, n)
-                ),
-            ),
-            _ => (
-                "cuOptAddMIPStart",
-                native!(
-                    self.handle.backend,
-                    cuOptAddMIPStart(self.handle.raw(), pointer, n)
-                ),
-            ),
-        };
+        // SAFETY: the settings are live, and their handle keeps the values.
+        let code = unsafe { set(self.handle.raw(), pointer, n) };
         // The session already examined the length and the values.
         check_with(operation, code, || {
             "a starting point needs a GPU in this computer".into()
