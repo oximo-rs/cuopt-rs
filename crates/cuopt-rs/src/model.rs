@@ -373,9 +373,9 @@ impl Mul<f64> for QuadraticExpr {
         self
     }
 }
-impl Mul<LinearExpr> for LinearExpr {
+impl Mul<&LinearExpr> for &LinearExpr {
     type Output = QuadraticExpr;
-    fn mul(self, rhs: LinearExpr) -> QuadraticExpr {
+    fn mul(self, rhs: &LinearExpr) -> QuadraticExpr {
         let mut linear = LinearExpr::from(self.constant * rhs.constant);
         if rhs.constant != 0.0 || rhs.terms.is_empty() {
             linear
@@ -1109,34 +1109,34 @@ impl Mul<&QuadraticExpr> for f64 {
         rhs * self
     }
 }
-impl Mul<&LinearExpr> for &LinearExpr {
+impl Mul<LinearExpr> for LinearExpr {
     type Output = QuadraticExpr;
-    fn mul(self, rhs: &LinearExpr) -> QuadraticExpr {
-        self.clone() * rhs.clone()
+    fn mul(self, rhs: LinearExpr) -> QuadraticExpr {
+        &self * &rhs
     }
 }
 impl Mul<LinearExpr> for &LinearExpr {
     type Output = QuadraticExpr;
     fn mul(self, rhs: LinearExpr) -> QuadraticExpr {
-        self.clone() * rhs
+        self * &rhs
     }
 }
 impl Mul<&LinearExpr> for LinearExpr {
     type Output = QuadraticExpr;
     fn mul(self, rhs: &LinearExpr) -> QuadraticExpr {
-        self * rhs.clone()
+        &self * rhs
     }
 }
 impl Mul<VariableId> for &LinearExpr {
     type Output = QuadraticExpr;
     fn mul(self, rhs: VariableId) -> QuadraticExpr {
-        self.clone() * rhs
+        self * &LinearExpr::from(rhs)
     }
 }
 impl Mul<&LinearExpr> for VariableId {
     type Output = QuadraticExpr;
     fn mul(self, rhs: &LinearExpr) -> QuadraticExpr {
-        self * rhs.clone()
+        &LinearExpr::from(self) * rhs
     }
 }
 impl Add<&QuadraticExpr> for LinearExpr {
