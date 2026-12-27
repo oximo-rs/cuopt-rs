@@ -50,9 +50,8 @@ fn main() -> cuopt_rs::Result<()> {
 }
 ```
 
-[API.md](API.md) tells how to write a model, read the results, set the options, use starting points and callbacks, solve a model again, and use quadratic problems, cones, matrices and MPS files.
-
-More examples: [expressions](crates/cuopt-rs/examples/algebraic.rs), [sparse matrices](crates/cuopt-rs/examples/matrix.rs), [quadratic problems](crates/cuopt-rs/examples/quadratic.rs) and [cones](crates/cuopt-rs/examples/conic.rs).
+- [API.md](API.md): how to use each part of the crate, from the first model to callbacks and MPS files.
+- [Examples](crates/cuopt-rs/examples): expressions, sparse matrices, quadratic problems and cones.
 
 ## Install
 
