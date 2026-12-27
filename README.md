@@ -10,16 +10,9 @@
 [![docs.rs](https://docs.rs/cuopt-rs/badge.svg)](https://docs.rs/cuopt-rs)
 -->
 
-Rust bindings for [NVIDIA cuOpt](https://github.com/NVIDIA/cuopt), an optimization solver that runs on the GPU.
+Safe Rust bindings for [NVIDIA cuOpt](https://github.com/NVIDIA/cuopt), a GPU-accelerated optimization engine (QP, QCQP, LP, MILP, SOCP).
 
-| You can solve | With |
-|---|---|
-| Linear problems (LP) | PDLP, dual simplex, primal simplex or barrier. The default runs some of them at the same time |
-| Integer problems (MILP) | Integer, binary and semi-continuous variables |
-| Convex quadratic problems (QP, QCQP) | Barrier |
-| Second-order cones (SOCP) | Barrier |
-
-This is an independent project. It is not an NVIDIA product.
+This project is maintained by the community and is not an NVIDIA product.
 
 ## Quick start
 
