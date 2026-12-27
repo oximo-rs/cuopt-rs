@@ -76,9 +76,7 @@ impl CuOpt {
 
         let types = problem.variable_types()?;
         if types.contains(&VariableType::SemiContinuous) {
-            if problem.integer_attribute(ProblemIntAttribute::HasQuadraticObjective)? != 0
-                || problem.integer_attribute(ProblemIntAttribute::HasQuadraticConstraints)? != 0
-            {
+            if problem.has_quadratic()? {
                 return Err(invalid("mixed-integer quadratic models are unsupported"));
             }
             let mut data = ProblemData::new(
@@ -204,6 +202,13 @@ impl Problem {
 
     pub fn is_mip(&self) -> Result<bool> {
         Ok(self.integer_attribute(ProblemIntAttribute::IsMip)? != 0)
+    }
+
+    pub(crate) fn has_quadratic(&self) -> Result<bool> {
+        Ok(
+            self.integer_attribute(ProblemIntAttribute::HasQuadraticObjective)? != 0
+                || self.integer_attribute(ProblemIntAttribute::HasQuadraticConstraints)? != 0,
+        )
     }
 
     pub fn objective_sense(&self) -> Result<ObjectiveSense> {
@@ -525,9 +530,7 @@ impl Problem {
         let variables = self.num_variables()?;
         let constraints = self.num_constraints()?;
         let is_mip = self.is_mip()?;
-        let has_quadratic = self.integer_attribute(ProblemIntAttribute::HasQuadraticObjective)?
-            != 0
-            || self.integer_attribute(ProblemIntAttribute::HasQuadraticConstraints)? != 0;
+        let has_quadratic = self.has_quadratic()?;
 
         // cuOpt 26.10 gives incorrect dual values and reduced costs if it presolves a maximization
         // LP: its postsolve expects the signs of a minimization. Thus, solve the opposite

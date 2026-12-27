@@ -1,8 +1,8 @@
 //! Solver options and their validation and application to native settings.
 
 use crate::{
-    CallbackResult, CuOpt, Incumbent, Method, MipCandidate, Presolve, Problem, ProblemIntAttribute,
-    Result, SnapshotOptions, Solution,
+    CallbackResult, CuOpt, Incumbent, Method, MipCandidate, Presolve, Problem, Result,
+    SnapshotOptions, Solution,
     backend::{Backend, Handle, Kind, check_reentry, read_text},
     callbacks::{self, State},
     data::finite,
@@ -172,9 +172,7 @@ impl Problem {
         let variables = self.num_variables()?;
         let constraints = self.num_constraints()?;
         let is_mip = self.is_mip()?;
-        let has_quadratic = self.integer_attribute(ProblemIntAttribute::HasQuadraticObjective)?
-            != 0
-            || self.integer_attribute(ProblemIntAttribute::HasQuadraticConstraints)? != 0;
+        let has_quadratic = self.has_quadratic()?;
 
         Ok(SolveSession {
             problem: self,
