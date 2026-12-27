@@ -653,33 +653,24 @@ impl Solution {
     /// A certified feasible value.
     /// Use iterate_value for an uncertified iterate.
     pub fn value(&self, variable: VariableId) -> Result<Option<f64>> {
-        self.validate_variable(variable)?;
-        Ok(self
-            .feasible_primal()
-            .map(|view| view.values[variable.index]))
+        let index = self.variable_index(variable)?;
+        Ok(self.feasible_primal().map(|view| view.values[index]))
     }
 
     pub fn iterate_value(&self, variable: VariableId) -> Result<Option<f64>> {
-        self.validate_variable(variable)?;
-        Ok(self.primal_iterate().map(|values| values[variable.index]))
+        let index = self.variable_index(variable)?;
+        Ok(self.primal_iterate().map(|values| values[index]))
     }
 
     pub fn compilation_map(&self) -> Option<&CompilationMap> {
         self.mapping.as_deref()
     }
 
-    fn validate_variable(&self, variable: VariableId) -> Result<()> {
-        if !self
-            .mapping
+    fn variable_index(&self, variable: VariableId) -> Result<usize> {
+        self.mapping
             .as_ref()
-            .is_some_and(|m| m.model == variable.model && variable.index < m.variables)
-        {
-            return Err(Error::InvalidInput(
-                "variable does not belong to this compiled solution".into(),
-            ));
-        }
-
-        Ok(())
+            .ok_or_else(|| invalid("this solution has no builder variable mapping"))?
+            .variable_index(variable)
     }
 
     pub fn native_row(&self, constraint: ConstraintId) -> Result<usize> {
