@@ -733,12 +733,7 @@ impl Model {
     }
 
     pub fn add_variable(&mut self, specification: Variable) -> Result<VariableId> {
-        count(
-            self.variables
-                .len()
-                .checked_add(1)
-                .ok_or_else(|| invalid("variable count overflow"))?,
-        )?;
+        count(self.variables.len() + 1)?;
         let specification = specification.validate()?;
         let variable = VariableId {
             model: self.identity,
@@ -764,12 +759,7 @@ impl Model {
 
     pub fn add_constraint(&mut self, constraint: Constraint) -> Result<ConstraintId> {
         let constraint = self.validate_constraint(constraint)?;
-        count(
-            self.constraints
-                .len()
-                .checked_add(1)
-                .ok_or_else(|| invalid("constraint count overflow"))?,
-        )?;
+        count(self.constraints.len() + 1)?;
         let id = ConstraintId {
             model: self.identity,
             index: self.constraints.len(),
@@ -1184,12 +1174,7 @@ impl Model {
             .into_iter()
             .map(Variable::validate)
             .collect::<Result<_>>()?;
-        count(
-            self.variables
-                .len()
-                .checked_add(specifications.len())
-                .ok_or_else(|| invalid("variable count overflow"))?,
-        )?;
+        count(self.variables.len() + specifications.len())?;
 
         let start = self.variables.len();
         self.variables.extend(specifications);
@@ -1210,12 +1195,7 @@ impl Model {
             .into_iter()
             .map(|c| self.validate_constraint(c))
             .collect::<Result<_>>()?;
-        count(
-            self.constraints
-                .len()
-                .checked_add(constraints.len())
-                .ok_or_else(|| invalid("constraint count overflow"))?,
-        )?;
+        count(self.constraints.len() + constraints.len())?;
 
         let start = self.constraints.len();
         self.constraints.extend(constraints);
@@ -1331,12 +1311,7 @@ impl Model {
         used.insert(variable.index);
         variables.push(variable);
         normalized.linear.push((count(variable.index)?, -1.0));
-        count(
-            self.constraints
-                .len()
-                .checked_add(1)
-                .ok_or_else(|| invalid("constraint count overflow"))?,
-        )?;
+        count(self.constraints.len() + 1)?;
         let id = ConstraintId {
             model: self.identity,
             index: self.constraints.len(),
