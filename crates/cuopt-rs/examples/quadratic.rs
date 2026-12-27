@@ -1,7 +1,7 @@
 //! Demonstrates a quadratic objective and quadratic constraint.
 
 mod common;
-use cuopt_rs::{Method, Model, Result, Variable, parameters};
+use cuopt_rs::{Model, Result, SolverOptions, Variable};
 
 fn main() -> Result<()> {
     let cuopt = common::context()?;
@@ -13,9 +13,7 @@ fn main() -> Result<()> {
     model.add_constraint((x * x + y * y).leq(4.0))?;
     let mut problem = model.compile(&cuopt)?;
 
-    let mut options = cuopt_rs::SolverOptions::new();
-    options.set(parameters::METHOD, Method::Barrier)?;
-    let mut session = problem.session(&options)?;
+    let mut session = problem.session(&SolverOptions::new())?;
     session.on_log(|line| {
         println!("{line}");
         Ok(())
