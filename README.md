@@ -113,6 +113,7 @@ To install the server, or to use Docker, refer to the [NVIDIA quick start](https
 | A constraint without limits gives a NaN objective | Replaces it with an empty constraint |
 | A variable that is two times in a constraint stops the program ([#2482](https://github.com/NVIDIA/cuopt/issues/2482)) | Adds the coefficients together |
 | A solve changes a problem that has semi-continuous variables | Solves a copy |
+| An MPS file from cuOpt does not keep the semi-continuous variables ([#2492](https://github.com/NVIDIA/cuopt/issues/2492)) | Corrects the file |
 | If the status of a quadratic problem is not `Optimal`, cuOpt can write more values than there are variables, and stop the program | Does not read these values |
 | A remote server ignores the starting points ([#2481](https://github.com/NVIDIA/cuopt/issues/2481)) | Nothing for now|
 | PDLP can give an incorrect `Optimal` result if a limit is 1e20 or more | Nothing: use `f64::INFINITY` for "no limit" |
