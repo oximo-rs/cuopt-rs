@@ -1,22 +1,13 @@
 # cuopt-rs
 
-<a href="https://github.com/oximo-rs/cuopt-rs/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/oximo-rs/cuopt-rs/ci.yml?branch=main&label=CI&logo=github" alt="CI">
-</a>
-<a href="https://docs.nvidia.com/cuopt/user-guide/latest/index.html">
-    <img src="https://img.shields.io/badge/cuOpt-26.10-76B900?logo=nvidia" alt="cuOpt 26.10">
-</a>
-<img src="https://img.shields.io/badge/rust-1.88%2B-E05D44?logo=rust" alt="Rust 1.88 or later">
-<a href="#license">
-    <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="License: MIT OR Apache-2.0">
-</a>
+[![CI](https://img.shields.io/github/actions/workflow/status/oximo-rs/cuopt-rs/ci.yml?branch=main&label=CI&logo=github)](https://github.com/oximo-rs/cuopt-rs/actions/workflows/ci.yml)
+[![cuOpt 26.10](https://img.shields.io/badge/cuOpt-26.10-76B900?logo=nvidia)](https://docs.nvidia.com/cuopt/user-guide/latest/index.html)
+[![Rust 1.88 or later](https://img.shields.io/badge/rust-1.88%2B-E05D44?logo=rust)](https://www.rust-lang.org)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+
 <!-- Add these badges after the publication on crates.io:
-<a href="https://crates.io/crates/cuopt-rs">
-    <img src="https://img.shields.io/crates/v/cuopt-rs?logo=rust&color=E05D44" alt="crates.io version">
-</a>
-<a href="https://docs.rs/cuopt-rs">
-    <img src="https://docs.rs/cuopt-rs/badge.svg" alt="docs.rs">
-</a>
+[![crates.io version](https://img.shields.io/crates/v/cuopt-rs?logo=rust&color=E05D44)](https://crates.io/crates/cuopt-rs)
+[![docs.rs](https://docs.rs/cuopt-rs/badge.svg)](https://docs.rs/cuopt-rs)
 -->
 
 Rust bindings for [NVIDIA cuOpt](https://github.com/NVIDIA/cuopt), an optimization solver that runs on the GPU.
