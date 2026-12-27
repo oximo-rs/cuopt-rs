@@ -131,7 +131,6 @@ The tests that need a GPU do not run by default. To run them:
 ```sh
 export CUOPT_LIBRARY_PATH=/path/to/libcuopt_mathopt.so
 cargo gpu-test                 # all of them
-cargo gpu-test maximization    # only the tests that have this text in their name
 ```
 
 `cargo xtask bindings` makes the declarations of `cuopt-sys` again from the NVIDIA headers. Refer to [the notes about the headers](crates/cuopt-sys/vendor/README.md).
