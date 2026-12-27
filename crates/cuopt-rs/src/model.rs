@@ -424,23 +424,27 @@ impl Mul<LinearExpr> for VariableId {
 }
 
 macro_rules! quadratic_rhs {
-    ($left:ty) => {
-        impl Add<QuadraticExpr> for $left {
+    ($left:ty, $right:ty) => {
+        impl Add<$right> for $left {
             type Output = QuadraticExpr;
-            fn add(self, rhs: QuadraticExpr) -> QuadraticExpr {
+            fn add(self, rhs: $right) -> QuadraticExpr {
                 QuadraticExpr::from(self) + rhs
             }
         }
-        impl Sub<QuadraticExpr> for $left {
+        impl Sub<$right> for $left {
             type Output = QuadraticExpr;
-            fn sub(self, rhs: QuadraticExpr) -> QuadraticExpr {
+            fn sub(self, rhs: $right) -> QuadraticExpr {
                 QuadraticExpr::from(self) - rhs
             }
         }
     };
 }
-quadratic_rhs!(LinearExpr);
-quadratic_rhs!(VariableId);
+quadratic_rhs!(VariableId, QuadraticExpr);
+quadratic_rhs!(VariableId, &QuadraticExpr);
+quadratic_rhs!(LinearExpr, QuadraticExpr);
+quadratic_rhs!(LinearExpr, &QuadraticExpr);
+quadratic_rhs!(&LinearExpr, QuadraticExpr);
+quadratic_rhs!(&LinearExpr, &QuadraticExpr);
 macro_rules! scalar_lhs {
     ($right:ty, $output:ty) => {
         impl Add<$right> for f64 {
@@ -466,6 +470,8 @@ macro_rules! scalar_lhs {
 scalar_lhs!(VariableId, LinearExpr);
 scalar_lhs!(LinearExpr, LinearExpr);
 scalar_lhs!(QuadraticExpr, QuadraticExpr);
+scalar_lhs!(&LinearExpr, LinearExpr);
+scalar_lhs!(&QuadraticExpr, QuadraticExpr);
 
 /// A relation constructed with `.leq`, `.geq`, `.eq`, or affine `.between`.
 #[derive(Clone, Debug)]
@@ -1097,18 +1103,6 @@ impl Mul<f64> for &QuadraticExpr {
         self.clone() * rhs
     }
 }
-impl Mul<&LinearExpr> for f64 {
-    type Output = LinearExpr;
-    fn mul(self, rhs: &LinearExpr) -> LinearExpr {
-        rhs * self
-    }
-}
-impl Mul<&QuadraticExpr> for f64 {
-    type Output = QuadraticExpr;
-    fn mul(self, rhs: &QuadraticExpr) -> QuadraticExpr {
-        rhs * self
-    }
-}
 impl Mul<LinearExpr> for LinearExpr {
     type Output = QuadraticExpr;
     fn mul(self, rhs: LinearExpr) -> QuadraticExpr {
@@ -1137,30 +1131,6 @@ impl Mul<&LinearExpr> for VariableId {
     type Output = QuadraticExpr;
     fn mul(self, rhs: &LinearExpr) -> QuadraticExpr {
         &LinearExpr::from(self) * rhs
-    }
-}
-impl Add<&QuadraticExpr> for LinearExpr {
-    type Output = QuadraticExpr;
-    fn add(self, rhs: &QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) + rhs
-    }
-}
-impl Sub<&QuadraticExpr> for LinearExpr {
-    type Output = QuadraticExpr;
-    fn sub(self, rhs: &QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) - rhs
-    }
-}
-impl Add<&QuadraticExpr> for VariableId {
-    type Output = QuadraticExpr;
-    fn add(self, rhs: &QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) + rhs
-    }
-}
-impl Sub<&QuadraticExpr> for VariableId {
-    type Output = QuadraticExpr;
-    fn sub(self, rhs: &QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) - rhs
     }
 }
 
@@ -1338,54 +1308,6 @@ impl Neg for &QuadraticExpr {
     type Output = QuadraticExpr;
     fn neg(self) -> QuadraticExpr {
         -self.clone()
-    }
-}
-impl Add<QuadraticExpr> for &LinearExpr {
-    type Output = QuadraticExpr;
-    fn add(self, rhs: QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) + rhs
-    }
-}
-impl Sub<QuadraticExpr> for &LinearExpr {
-    type Output = QuadraticExpr;
-    fn sub(self, rhs: QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) - rhs
-    }
-}
-impl Add<&QuadraticExpr> for &LinearExpr {
-    type Output = QuadraticExpr;
-    fn add(self, rhs: &QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) + rhs
-    }
-}
-impl Sub<&QuadraticExpr> for &LinearExpr {
-    type Output = QuadraticExpr;
-    fn sub(self, rhs: &QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) - rhs
-    }
-}
-impl Add<&LinearExpr> for f64 {
-    type Output = LinearExpr;
-    fn add(self, rhs: &LinearExpr) -> LinearExpr {
-        LinearExpr::from(self) + rhs
-    }
-}
-impl Sub<&LinearExpr> for f64 {
-    type Output = LinearExpr;
-    fn sub(self, rhs: &LinearExpr) -> LinearExpr {
-        LinearExpr::from(self) - rhs
-    }
-}
-impl Add<&QuadraticExpr> for f64 {
-    type Output = QuadraticExpr;
-    fn add(self, rhs: &QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) + rhs
-    }
-}
-impl Sub<&QuadraticExpr> for f64 {
-    type Output = QuadraticExpr;
-    fn sub(self, rhs: &QuadraticExpr) -> QuadraticExpr {
-        QuadraticExpr::from(self) - rhs
     }
 }
 impl<'a> Sum<&'a VariableId> for LinearExpr {
