@@ -1,5 +1,7 @@
 mod bindings;
 mod fixture;
+mod update;
+mod version;
 
 use std::{
     ffi::OsString,
@@ -34,6 +36,13 @@ fn run() -> Result<()> {
                 }
             }
             bindings::generate(root(), check)
+        }
+        Some("update") => {
+            let (Some(tag), None) = (args.next(), args.next()) else {
+                return Err("update requires one release, for example v26.10.00".into());
+            };
+            let tag = tag.to_string_lossy();
+            update::update(root(), &tag.strip_prefix('v').unwrap_or(&tag).parse()?)
         }
         Some("fixture") => {
             let mut output = None;
@@ -75,7 +84,7 @@ fn run() -> Result<()> {
 
 fn help() {
     println!(
-        "cargo xtask bindings [--check]\ncargo xtask fixture --output PATH [--clang PATH] [--define NAME[=VALUE]]..."
+        "cargo xtask bindings [--check]\ncargo xtask update vMAJOR.MINOR.PATCH\ncargo xtask fixture --output PATH [--clang PATH] [--define NAME[=VALUE]]..."
     );
 }
 
@@ -87,4 +96,37 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Make a temporary repository that contains only the vendored files.
+///
+/// Keep the lock until the end of the test: a process can have only one instance of libclang.
+#[cfg(test)]
+fn test_root() -> (tempfile::TempDir, std::sync::MutexGuard<'static, ()>) {
+    static CLANG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let lock = CLANG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let temp = tempfile::tempdir().unwrap();
+    for path in [
+        "crates/cuopt-sys/vendor",
+        "crates/cuopt-sys/src",
+        "crates/cuopt-rs/src/tests",
+        "crates/cuopt-sys/tests/fixtures",
+    ] {
+        std::fs::create_dir_all(temp.path().join(path)).unwrap();
+    }
+    let vendor = "crates/cuopt-sys/vendor";
+    for name in fixture::HEADERS
+        .map(fixture::file_name)
+        .into_iter()
+        .chain(["VERSION"])
+    {
+        std::fs::copy(
+            root().join(vendor).join(name),
+            temp.path().join(vendor).join(name),
+        )
+        .unwrap();
+    }
+    (temp, lock)
 }

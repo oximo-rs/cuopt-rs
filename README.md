@@ -134,7 +134,7 @@ export CUOPT_LIBRARY_PATH=/path/to/libcuopt_mathopt.so
 cargo gpu-test                 # all of them
 ```
 
-`cargo xtask bindings` makes the declarations of `cuopt-sys` again from the NVIDIA headers. Refer to [the notes about the headers](crates/cuopt-sys/vendor/README.md).
+`cargo xtask update v26.12.00` changes the crate to a different cuOpt release: it downloads the NVIDIA headers and makes the declarations of `cuopt-sys` again. Refer to [the full procedure](crates/cuopt-sys/vendor/README.md#update-to-a-new-cuopt-release).
 
 ## License
 
