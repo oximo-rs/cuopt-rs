@@ -43,8 +43,8 @@ fn main() -> cuopt_rs::Result<()> {
 }
 ```
 
-- [API.md](API.md): how to use each part of the crate, from the first model to callbacks and MPS files.
-- [Examples](crates/cuopt-rs/examples): expressions, sparse matrices, quadratic problems and cones.
+- [API.md](https://github.com/oximo-rs/cuopt-rs/blob/main/API.md): how to use each part of the crate, from the first model to callbacks and MPS files.
+- [Examples](https://github.com/oximo-rs/cuopt-rs/tree/main/crates/cuopt-rs/examples): expressions, sparse matrices, quadratic problems and cones.
 
 ## Install
 
@@ -134,7 +134,7 @@ export CUOPT_LIBRARY_PATH=/path/to/libcuopt_mathopt.so
 cargo gpu-test                 # all of them
 ```
 
-`cargo xtask update v26.12.00` changes the crate to a different cuOpt release: it downloads the NVIDIA headers and makes the declarations of `cuopt-sys` again. Refer to [the full procedure](crates/cuopt-sys/vendor/README.md#update-to-a-new-cuopt-release).
+`cargo xtask update v26.12.00` changes the crate to a different cuOpt release: it downloads the NVIDIA headers and makes the declarations of `cuopt-sys` again. Refer to [the full procedure](https://github.com/oximo-rs/cuopt-rs/blob/main/crates/cuopt-sys/vendor/README.md#update-to-a-new-cuopt-release).
 
 ## License
 

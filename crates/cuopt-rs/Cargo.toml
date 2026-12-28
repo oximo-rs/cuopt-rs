@@ -2,9 +2,14 @@
 name = "cuopt-rs"
 description = "Safe Rust interface and algebraic model builder for NVIDIA cuOpt"
 version.workspace = true
+authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+categories = ["algorithms", "api-bindings", "mathematics", "science"]
+keywords = ["optimization", "linear-programming", "mip", "solver", "gpu"]
 
 exclude = ["tests/**"]
 
