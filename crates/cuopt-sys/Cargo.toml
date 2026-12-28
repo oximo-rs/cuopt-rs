@@ -2,9 +2,13 @@
 name = "cuopt-sys"
 description = "Raw bindings to the NVIDIA cuOpt mathematical optimization C API"
 version.workspace = true
+authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+categories = ["external-ffi-bindings", "mathematics", "science"]
+keywords = ["optimization", "cuopt", "solver", "gpu", "ffi"]
 
 exclude = ["tests/**"]
 links = "cuopt_mathopt"
