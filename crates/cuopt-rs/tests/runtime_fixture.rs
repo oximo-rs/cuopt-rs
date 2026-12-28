@@ -11,10 +11,30 @@ fn runtime_rejects_incompatible_abi_and_version() {
     // SAFETY: generated test library with deliberate ABI mismatch and safe initializers.
     let result = unsafe { CuOpt::load(path) };
     assert!(matches!(result, Err(Error::IncompatibleAbi { .. })));
-    let path = support::fixture(&["TEST_MINOR=8"]);
-    // SAFETY: generated test library with deliberate version mismatch.
-    let result = unsafe { CuOpt::load(path) };
-    assert!(matches!(result, Err(Error::IncompatibleVersion(_))));
+
+    let (major, minor) = cuopt_rs::sys::HEADER_VERSION;
+    for (other_major, other_minor) in [
+        (major - 1, minor),
+        (major + 1, minor),
+        (major, minor - 1),
+        (major, minor + 1),
+    ] {
+        let path = support::fixture(&[
+            &format!("TEST_MAJOR={other_major}"),
+            &format!("TEST_MINOR={other_minor}"),
+        ]);
+        // SAFETY: generated test library with deliberate version mismatch.
+        let Err(error) = (unsafe { CuOpt::load(path) }) else {
+            panic!("accepted cuOpt {other_major}.{other_minor}");
+        };
+        assert!(matches!(error, Error::IncompatibleVersion(_)));
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "cuOpt {other_major}.{other_minor}.0 is incompatible; expected {major}.{minor}.x"
+            )
+        );
+    }
 }
 
 #[test]
