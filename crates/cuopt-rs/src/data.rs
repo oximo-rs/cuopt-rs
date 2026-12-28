@@ -72,10 +72,7 @@ impl CsrMatrix {
         for row in 0..rows {
             let end = offsets[row + 1] as usize;
             offsets[row] = write as i32; // validated input nnz bounds every output count
-            if indices[start..end]
-                .windows(2)
-                .all(|pair| pair[0] <= pair[1])
-            {
+            if indices[start..end].is_sorted() {
                 // Sorted duplicates/zeros can be reduced in one pass without a tree.
                 let mut position = start;
                 while position < end {
@@ -165,7 +162,7 @@ impl CsrMatrix {
         if offsets.len() != rows + 1
             || offsets.first() != Some(&0)
             || offsets.last().copied() != Some(count(values.len())?)
-            || offsets.windows(2).any(|pair| pair[0] > pair[1])
+            || !offsets.is_sorted()
         {
             return Err(invalid(
                 "CSR offsets must start at zero, be monotone, and end at nnz",
@@ -185,9 +182,7 @@ impl CsrMatrix {
     fn is_canonical(&self) -> bool {
         !self.values.contains(&0.0)
             && self.offsets.windows(2).all(|range| {
-                self.indices[range[0] as usize..range[1] as usize]
-                    .windows(2)
-                    .all(|pair| pair[0] < pair[1])
+                self.indices[range[0] as usize..range[1] as usize].is_sorted_by(|a, b| a < b)
             })
     }
 
@@ -339,11 +334,7 @@ impl QuadraticTerms {
     fn is_canonical(rows: &[i32], columns: &[i32], values: &[f64]) -> bool {
         !values.contains(&0.0)
             && rows.iter().zip(columns).all(|(r, c)| r <= c)
-            && rows
-                .iter()
-                .zip(columns)
-                .zip(rows.iter().zip(columns).skip(1))
-                .all(|(a, b)| a < b)
+            && rows.iter().zip(columns).is_sorted_by(|a, b| a < b)
     }
 
     pub fn row_indices(&self) -> &[i32] {
@@ -450,7 +441,7 @@ impl SparseVector {
     }
 
     fn is_canonical(indices: &[i32], values: &[f64]) -> bool {
-        !values.contains(&0.0) && indices.windows(2).all(|p| p[0] < p[1])
+        !values.contains(&0.0) && indices.is_sorted_by(|a, b| a < b)
     }
 
     pub fn dimension(&self) -> usize {
@@ -738,17 +729,11 @@ pub(crate) fn normalize_terms<K: Copy + Ord>(mut terms: Vec<(K, f64)>) -> Result
 }
 
 pub(crate) fn normalize_slice<K: Copy + Ord>(terms: &mut [(K, f64)]) -> Result<usize> {
-    if !terms.windows(2).all(|pair| pair[0].0 <= pair[1].0) {
-        if terms.windows(2).all(|pair| pair[0].0 >= pair[1].0) {
+    if !terms.is_sorted_by_key(|term| term.0) {
+        if terms.is_sorted_by(|a, b| a.0 >= b.0) {
             terms.reverse();
-            let mut start = 0;
-            while start < terms.len() {
-                let mut end = start + 1;
-                while end < terms.len() && terms[end].0 == terms[start].0 {
-                    end += 1;
-                }
-                terms[start..end].reverse();
-                start = end;
+            for group in terms.chunk_by_mut(|a, b| a.0 == b.0) {
+                group.reverse();
             }
         } else {
             terms.sort_by_key(|entry| entry.0);
