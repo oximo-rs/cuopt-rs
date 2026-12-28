@@ -11,6 +11,9 @@
 #ifndef TEST_FLOAT_BYTES
 #define TEST_FLOAT_BYTES 8
 #endif
+#ifndef TEST_MAJOR
+#define TEST_MAJOR 26
+#endif
 #ifndef TEST_MINOR
 #define TEST_MINOR 10
 #endif
@@ -18,7 +21,7 @@ EXPORT int8_t cuOptGetFloatSize() { return TEST_FLOAT_BYTES; }
 EXPORT int8_t cuOptGetIntSize() { return TEST_INT_BYTES; }
 EXPORT cuopt_int_t cuOptGetVersion(cuopt_int_t* version_major,
                             cuopt_int_t* version_minor,
-                            cuopt_int_t* version_patch) { *version_major = 26; *version_minor = TEST_MINOR; *version_patch = 0; return 0; }
+                            cuopt_int_t* version_patch) { *version_major = TEST_MAJOR; *version_minor = TEST_MINOR; *version_patch = 0; return 0; }
 EXPORT cuopt_int_t cuOptReadProblem(const char* filename, cuOptOptimizationProblem* problem_ptr) { return 1; }
 EXPORT cuopt_int_t cuOptWriteProblem(cuOptOptimizationProblem problem,
                               const char* filename,

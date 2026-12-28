@@ -61,7 +61,8 @@ impl fmt::Display for Error {
                 "cuOpt ABI uses {integer_bytes}-byte integers and {float_bytes}-byte floats; expected 4 and 8"
             ),
             Self::IncompatibleVersion(v) => {
-                write!(f, "cuOpt {v} is incompatible; expected 26.10.x")
+                let (major, minor) = sys::HEADER_VERSION;
+                write!(f, "cuOpt {v} is incompatible; expected {major}.{minor}.x")
             }
             Self::NullHandle(operation) => {
                 write!(f, "{operation} succeeded without returning a handle")

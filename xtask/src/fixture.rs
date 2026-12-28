@@ -6,24 +6,31 @@ use std::{
     process::Command,
 };
 
+/// The vendored headers, as paths below `cpp/include` in the cuOpt repository.
+pub const HEADERS: [&str; 3] = [
+    "cuopt/mathematical_optimization/constants.h",
+    "cuopt/mathematical_optimization/cuopt_c.h",
+    "cuopt/status_codes.h",
+];
+
+/// The name of a header in the vendor directory.
+pub fn file_name(header: &str) -> &str {
+    header.rsplit('/').next().unwrap_or(header)
+}
+
 pub fn stage_headers(root: &Path, base: &Path) -> io::Result<PathBuf> {
     let vendor = root.join("crates/cuopt-sys/vendor");
-    let include = base.join("cuopt/mathematical_optimization");
-    fs::create_dir_all(&include)?;
-    for name in ["cuopt_c.h", "constants.h"] {
-        fs::copy(vendor.join(name), include.join(name))?;
+    fs::create_dir_all(base.join("cuopt/mathematical_optimization"))?;
+    for header in HEADERS {
+        fs::copy(vendor.join(file_name(header)), base.join(header))?;
     }
 
-    fs::copy(
-        vendor.join("status_codes.h"),
-        base.join("cuopt/status_codes.h"),
-    )?;
     fs::write(
         base.join("cuopt/export.hpp"),
         "/* unused export macros */\n",
     )?;
 
-    Ok(include.join("cuopt_c.h"))
+    Ok(base.join("cuopt/mathematical_optimization/cuopt_c.h"))
 }
 
 pub fn build_fixture(

@@ -3,6 +3,9 @@
 // constants.h: sha256 3a8c81b7e6ae12be45c88f43b62a5dbceb19539492d4106682695b4979ab0e2c
 // cuopt_c.h: sha256 ecc0bbef4954b7a97cf73c9333eb5c14f416f480b0f789ac5847c4f9cc5a990a
 // status_codes.h: sha256 892704a1e7a8cb78b3c18a1898ce57049cce6e750224d5c97776659452e00462
+
+/// The major and minor numbers of the cuOpt release that these declarations come from.
+pub const HEADER_VERSION: (i32, i32) = (26, 10);
 pub const CUOPT_INFINITY: f64 = f64::INFINITY;
 pub const CUOPT_INSTANTIATE_FLOAT: i32 = 0;
 pub const CUOPT_INSTANTIATE_DOUBLE: i32 = 1;

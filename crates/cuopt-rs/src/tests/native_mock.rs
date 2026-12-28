@@ -110,8 +110,7 @@ unsafe extern "C" fn version(a: *mut i32, b: *mut i32, c: *mut i32) -> i32 {
 
     // SAFETY: called with initialized scalar outputs from CuOpt's ABI check.
     unsafe {
-        *a = 26;
-        *b = 10;
+        (*a, *b) = sys::HEADER_VERSION;
         *c = 0;
     }
     0
@@ -121,7 +120,7 @@ unsafe extern "C" fn old_version(a: *mut i32, b: *mut i32, c: *mut i32) -> i32 {
     // SAFETY: same scalar output contract as version.
     unsafe {
         version(a, b, c);
-        *b = 8;
+        *b -= 1;
     }
     0
 }

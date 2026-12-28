@@ -140,7 +140,7 @@ impl CuOpt {
                 cuOptGetVersion(&mut version.major, &mut version.minor, &mut version.patch)
             ),
         )?;
-        if version.major != 26 || version.minor != 10 || version.patch < 0 {
+        if (version.major, version.minor) != sys::HEADER_VERSION || version.patch < 0 {
             return Err(Error::IncompatibleVersion(version));
         }
 
