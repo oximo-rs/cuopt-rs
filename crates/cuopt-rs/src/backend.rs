@@ -16,7 +16,7 @@ thread_local! {
 }
 
 pub(crate) fn check_reentry() -> Result<()> {
-    if CALLBACK_DEPTH.with(|depth| depth.get() != 0) {
+    if CALLBACK_DEPTH.get() != 0 {
         Err(Error::ReentrantCall)
     } else {
         Ok(())
@@ -26,20 +26,19 @@ pub(crate) fn check_reentry() -> Result<()> {
 pub(crate) struct CallbackGuard;
 impl CallbackGuard {
     pub fn enter() -> Self {
-        CALLBACK_DEPTH.with(|depth| depth.set(depth.get() + 1));
+        CALLBACK_DEPTH.set(CALLBACK_DEPTH.get() + 1);
         Self
     }
 }
 impl Drop for CallbackGuard {
     fn drop(&mut self) {
-        CALLBACK_DEPTH.with(|depth| depth.set(depth.get() - 1));
+        CALLBACK_DEPTH.set(CALLBACK_DEPTH.get() - 1);
     }
 }
 
 pub(crate) fn flush_drops() {
     if check_reentry().is_ok() {
-        let pending = DEFERRED_DROPS.with(|drops| drops.take());
-        drop(pending);
+        drop(DEFERRED_DROPS.take());
     }
 }
 
@@ -208,8 +207,8 @@ impl Drop for Handle {
     fn drop(&mut self) {
         if check_reentry().is_err() {
             // Defer destruction if a thread-local owner is dropped from a callback.
-            DEFERRED_DROPS.with(|drops| {
-                drops.borrow_mut().push(Self {
+            DEFERRED_DROPS.with_borrow_mut(|drops| {
+                drops.push(Self {
                     backend: self.backend.clone(),
                     pointer: self.pointer,
                     kind: self.kind,

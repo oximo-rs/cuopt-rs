@@ -483,7 +483,7 @@ pub struct Constraint {
     bounds: Bounds,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct Normalized {
     constant: f64,
     linear: SmallVec<[(i32, f64); 1]>,
@@ -732,11 +732,7 @@ impl Model {
             identity: NEXT_MODEL.fetch_add(1, Ordering::Relaxed),
             variables: Vec::new(),
             constraints: Vec::new(),
-            objective: Normalized {
-                constant: 0.0,
-                linear: SmallVec::new(),
-                quadratic: QuadraticTerms::default(),
-            },
+            objective: Normalized::default(),
             sense: ObjectiveSense::Minimize,
         }
     }
