@@ -5,9 +5,14 @@ resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
+authors = [
+    "Germán Martín Heim <german.martin.heim@gmail.com>",
+    "Nikita Pomies <nikita.pomies.dev@proton.me>",
+]
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/oximo-rs/cuopt-rs"
 
 [workspace.dependencies]
 cuopt-sys = { version = "0.1.0", path = "crates/cuopt-sys", default-features = false }
