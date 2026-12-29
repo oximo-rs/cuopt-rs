@@ -1629,8 +1629,40 @@ fn missing_duals_give_the_reason() {
     CONTROL.with(|c| c.borrow_mut().termination = sys::CUOPT_TERMINATION_STATUS_NUMERICAL_ERROR);
     assert_eq!(
         reason(Variable::continuous(), SnapshotOptions::ALL),
-        "result not available: cuOpt gave no duals, and the status is NumericalError"
+        "result not available: cuOpt gave no valid duals, and the status is NumericalError"
     );
+}
+
+#[test]
+fn duals_that_are_not_finite_are_not_available() {
+    let context = context();
+    let (model, _, row) = maximization(Variable::continuous());
+    let mut problem = model.compile(&context).unwrap();
+    let mut solve = |dual, reduced_cost| {
+        CONTROL.with(|c| {
+            let mut c = c.borrow_mut();
+            (c.dual, c.reduced_cost) = (dual, reduced_cost);
+        });
+        problem
+            .solve_with_snapshot(&SolverOptions::new(), SnapshotOptions::ALL)
+            .unwrap()
+    };
+    let reason = |name| {
+        format!("result not available: cuOpt gave no valid {name}, and the status is Optimal")
+    };
+    for value in [f64::NAN, f64::NEG_INFINITY] {
+        let solution = solve(value, 1.0);
+        assert_eq!(solution.dual().unwrap_err().to_string(), reason("duals"));
+        let error = solution.constraint_dual(row).unwrap_err();
+        assert_eq!(error.to_string(), reason("duals"));
+        assert!(solution.reduced_costs().is_ok());
+
+        let solution = solve(1.0, value);
+        assert!(solution.dual().is_ok());
+        assert!(solution.constraint_dual(row).is_ok());
+        let error = solution.reduced_costs().unwrap_err();
+        assert_eq!(error.to_string(), reason("reduced costs"));
+    }
 }
 
 #[test]
