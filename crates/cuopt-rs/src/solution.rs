@@ -384,17 +384,19 @@ impl NativeSolution {
         };
 
         // cuOpt 26.10 fills the duals and the reduced costs with NaN if there are quadratic
-        // constraints.
+        // constraints. With Papilo presolve, some values of an LP can also be NaN or infinite, even
+        // if the status is `Optimal`.
         let duals_exist = vectors_safe && !self.has_quadratic_constraints;
+        let finite = |values: &Vec<f64>| values.iter().all(|value| value.is_finite());
 
         let dual = if options.dual && duals_exist {
-            self.dual()?
+            self.dual()?.filter(finite)
         } else {
             None
         };
 
         let reduced_costs = if options.reduced_costs && duals_exist {
-            self.reduced_costs()?
+            self.reduced_costs()?.filter(finite)
         } else {
             None
         };
@@ -526,7 +528,7 @@ impl Solution {
     ///
     /// Returns [`Error::Unavailable`] if the problem is a MIP, if it has quadratic constraints or
     /// cones, if the solve did not request the duals (refer to [`SnapshotOptions`]), or if cuOpt
-    /// gave no duals.
+    /// gave no duals or a dual that is not finite.
     pub fn dual(&self) -> Result<&[f64]> {
         self.lp_values(self.dual.as_deref(), self.requested.dual, "duals")
     }
@@ -556,7 +558,10 @@ impl Solution {
             } else if !requested {
                 format!("the solve did not request the {name}: use `SnapshotOptions::ALL`")
             } else {
-                format!("cuOpt gave no {name}, and the status is {:?}", self.status)
+                format!(
+                    "cuOpt gave no valid {name}, and the status is {:?}",
+                    self.status
+                )
             })
         })
     }
@@ -678,13 +683,9 @@ impl Solution {
 
     /// Row dual for a builder constraint.
     ///
-    /// Returns [`Error::Unavailable`] in the same conditions as [`Self::dual`], and if the value is
-    /// not finite.
+    /// Returns [`Error::Unavailable`] in the same conditions as [`Self::dual`].
     pub fn constraint_dual(&self, constraint: ConstraintId) -> Result<f64> {
         let row = self.native_row(constraint)?;
-        let value = self.dual()?.get(row).copied();
-        value.filter(|value| value.is_finite()).ok_or_else(|| {
-            Error::Unavailable("cuOpt gave no finite dual for this constraint".into())
-        })
+        Ok(self.dual()?[row])
     }
 }
