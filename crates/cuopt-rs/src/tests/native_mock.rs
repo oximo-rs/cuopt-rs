@@ -1535,6 +1535,37 @@ fn cuopt_receives_an_empty_constraint_for_a_constraint_without_limits() {
     assert_eq!(problem.native_row(rows[2]).unwrap(), 2);
 }
 
+#[test]
+fn pdlp_needs_constraint_coefficients() {
+    let context = context();
+    // The first constraint has no limits, thus cuOpt receives it without coefficients.
+    let solve = |limit: f64, method: Method, log: bool| {
+        let mut model = Model::new();
+        let x = model.add_variable(Variable::continuous()).unwrap();
+        model
+            .add_constraints(
+                [f64::INFINITY, limit].map(|limit| x.between(f64::NEG_INFINITY, limit)),
+            )
+            .unwrap();
+        let mut options = SolverOptions::new();
+        options.set(parameters::METHOD, method).unwrap();
+        let mut problem = model.compile(&context).unwrap();
+        let mut session = problem.session(&options).unwrap();
+        if log {
+            session.on_log(|_| Ok(())).unwrap();
+        }
+        session.solve().map(drop)
+    };
+    // A session with callbacks makes its settings in a different place.
+    for log in [false, true] {
+        let error = solve(f64::INFINITY, Method::Pdlp, log).unwrap_err();
+        assert!(error.to_string().contains("Method::DualSimplex"), "{error}");
+        solve(f64::INFINITY, Method::DualSimplex, log).unwrap();
+        solve(2.0, Method::Pdlp, log).unwrap();
+    }
+    assert_eq!(CONTROL.with(|c| c.borrow().solves), 4);
+}
+
 /// Maximize 3x + 5y + 7, with -1 <= x + 2y <= 4 and 1 <= x <= 9.
 fn maximization(x: Variable) -> (Model, VariableId, ConstraintId) {
     let mut model = Model::new();

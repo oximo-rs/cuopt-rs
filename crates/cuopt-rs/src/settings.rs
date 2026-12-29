@@ -1,8 +1,8 @@
 //! Solver options and their validation and application to native settings.
 
 use crate::{
-    CallbackResult, CuOpt, Incumbent, Method, MipCandidate, Presolve, Problem, Result,
-    SnapshotOptions, Solution,
+    CallbackResult, CuOpt, Incumbent, Method, MipCandidate, Presolve, Problem, ProblemIntAttribute,
+    Result, SnapshotOptions, Solution,
     backend::{Backend, Handle, Kind, check_reentry, read_text},
     callbacks::{self, State},
     data::finite,
@@ -321,6 +321,31 @@ impl SolveSession<'_> {
         Ok(())
     }
 
+    /// Refuses PDLP for an LP that has no constraint coefficients.
+    ///
+    /// PDLP divides by the largest singular value of the matrix, which is 0. Then its values are
+    /// NaN, and only a limit stops it. Presolve usually solves such an LP before PDLP starts, but
+    /// cuOpt 26.10 can skip presolve or ignore its result.
+    fn refuse_pdlp_without_coefficients(&self, settings: &NativeSettings) -> Result<()> {
+        let method = crate::parameters::METHOD.name();
+        // The default method of cuOpt is not PDLP.
+        if self.options.values.contains_key(method)
+            && !self.is_mip
+            && !self.has_quadratic
+            && settings.integer(method)? == Method::Pdlp.raw()
+            && self
+                .problem
+                .integer_attribute(ProblemIntAttribute::NumNonzeros)?
+                == 0
+        {
+            return Err(invalid(
+                "PDLP needs at least one constraint coefficient: use a different method, for \
+                 example `Method::DualSimplex`",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn solve(&mut self) -> Result<Solution> {
         check_reentry()?;
         if self.callbacks.is_none()
@@ -330,10 +355,14 @@ impl SolveSession<'_> {
         {
             let settings = match self.cached_settings.take() {
                 Some(settings) => settings,
-                None => NativeSettings::new(
-                    self.problem.resource.handle.backend.clone(),
-                    &self.options,
-                )?,
+                None => {
+                    let settings = NativeSettings::new(
+                        self.problem.resource.handle.backend.clone(),
+                        &self.options,
+                    )?;
+                    self.refuse_pdlp_without_coefficients(&settings)?;
+                    settings
+                }
             };
             let result = self.problem.solve_native(&settings, self.snapshot);
 
@@ -360,6 +389,7 @@ impl SolveSession<'_> {
         {
             return Err(invalid("PDLP starts require effective Method::Pdlp"));
         }
+        self.refuse_pdlp_without_coefficients(&settings)?;
 
         if !self.mip_starts.is_empty()
             && settings.integer(crate::parameters::PRESOLVE.name())? != Presolve::Off.raw()
@@ -594,9 +624,10 @@ mod tests {
     fn replacing_and_clearing_starts_release_old_allocations() {
         let context = crate::tests::native_mock::context();
         let mut model = crate::Model::new();
-        model
+        let x = model
             .add_variables([crate::Variable::continuous(); 2])
-            .unwrap();
+            .unwrap()[0];
+        model.add_constraint(x.geq(1.0)).unwrap();
         let mut problem = model.compile(&context).unwrap();
         let mut options = SolverOptions::new();
         options
