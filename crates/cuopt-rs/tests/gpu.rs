@@ -516,6 +516,34 @@ fn a_constraint_without_limits_has_no_effect() {
 
 #[test]
 #[ignore = "requires real cuOpt 26.10, native dependencies, and a supported GPU"]
+fn a_model_can_have_only_constraints_without_limits() {
+    let context = context();
+    let mut model = Model::new();
+    let x = model
+        .add_variable(Variable::continuous().bounds(0.0, 4.0))
+        .unwrap();
+    model.maximize(3.0 * x).unwrap();
+    model
+        .add_constraint(x.between(f64::NEG_INFINITY, f64::INFINITY))
+        .unwrap();
+    let mut problem = model.compile(&context).unwrap();
+    let mut options = settings(&context);
+    options.set(parameters::PRESOLVE, Presolve::Off).unwrap();
+    for method in [Method::Concurrent, Method::DualSimplex, Method::Barrier] {
+        options.set(parameters::METHOD, method).unwrap();
+        let solution = problem.solve(&options).unwrap();
+        assert_eq!(solution.termination_status(), TerminationStatus::Optimal);
+        close(solution.objective_value().unwrap(), 12.0);
+    }
+    options.set(parameters::METHOD, Method::Pdlp).unwrap();
+    assert!(matches!(
+        problem.solve(&options),
+        Err(Error::InvalidInput(_))
+    ));
+}
+
+#[test]
+#[ignore = "requires real cuOpt 26.10, native dependencies, and a supported GPU"]
 fn native_log_callbacks_run_and_surface_panics_and_errors() {
     use std::sync::{
         Arc,
