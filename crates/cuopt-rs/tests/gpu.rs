@@ -244,13 +244,17 @@ fn convex_quadratic_constraint() {
     assert_eq!(problem.num_constraints().unwrap(), 1);
     let mut settings = settings(&context);
     settings.set(parameters::METHOD, Method::Barrier).unwrap();
-    let solution = problem.solve(&settings).unwrap();
+    let solution = problem
+        .solve_with_snapshot(&settings, SnapshotOptions::ALL)
+        .unwrap();
     assert_eq!(solution.termination_status(), TerminationStatus::Optimal);
     close(solution.value(x).unwrap().unwrap(), -1.0);
     close(solution.value(y).unwrap().unwrap(), 0.0);
-    if let Ok(dual) = solution.dual() {
-        assert_eq!(dual.len(), 1);
-    }
+    assert!(matches!(solution.dual(), Err(Error::Unavailable(_))));
+    assert!(matches!(
+        solution.reduced_costs(),
+        Err(Error::Unavailable(_))
+    ));
 }
 
 #[test]
@@ -375,20 +379,12 @@ fn qcqp_objective_and_interleaved_row_mapping() {
         .unwrap();
     assert_eq!(solution.termination_status(), TerminationStatus::Optimal);
     close(solution.value(x).unwrap().unwrap(), 1.0);
-    let dual = solution.dual().unwrap();
-    assert_eq!(
-        solution.constraint_dual(linear).ok(),
-        dual[0].is_finite().then_some(dual[0])
-    );
-    assert_eq!(
-        solution.constraint_dual(quadratic).ok(),
-        dual[1].is_finite().then_some(dual[1])
-    );
-    if let Ok(value) = solution.constraint_dual(linear) {
-        assert!(value.abs() > 1.0);
-    }
-    if let Ok(value) = solution.constraint_dual(quadratic) {
-        assert!(value.abs() < 1e-4);
+    assert!(matches!(solution.dual(), Err(Error::Unavailable(_))));
+    for row in [linear, quadratic] {
+        assert!(matches!(
+            solution.constraint_dual(row),
+            Err(Error::Unavailable(_))
+        ));
     }
 }
 
