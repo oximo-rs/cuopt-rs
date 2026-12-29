@@ -388,6 +388,7 @@ impl NativeSolution {
         // cuOpt 26.10 fills the duals and the reduced costs with NaN if there are quadratic
         // constraints. With Papilo presolve, some values of an LP can also be NaN or infinite, even
         // if the status is `Optimal`.
+        // TODO(NVIDIA/cuopt#1427): return the duals if there are quadratic constraints.
         let duals_exist = vectors_safe && !self.has_quadratic_constraints;
         let finite = |values: &Vec<f64>| values.iter().all(|value| value.is_finite());
 
