@@ -573,7 +573,8 @@ impl Problem {
         // cuOpt 26.10 gives incorrect dual values and reduced costs if it presolves a maximization
         // LP: its postsolve expects the signs of a minimization. Thus, solve the opposite
         // minimization, and change the signs of the results.
-        // Issue: https://github.com/NVIDIA/cuopt/issues/2146
+        // TODO: when https://github.com/NVIDIA/cuopt/issues/2146 is closed and in the release that
+        // this crate uses, revert the pull requests #1 and #16 of cuopt-rs.
         if (snapshot.dual || snapshot.reduced_costs)
             && !is_mip
             && !has_quadratic
