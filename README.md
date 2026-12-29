@@ -111,6 +111,7 @@ To install the server, or to use Docker, refer to the [NVIDIA quick start](https
 |---|---|
 | Incorrect dual values if presolve is on for a maximization LP ([#2146](https://github.com/NVIDIA/cuopt/issues/2146)) | Solves the opposite minimization, and corrects the signs |
 | A constraint without limits gives a NaN objective | Replaces it with an empty constraint |
+| If no constraint has coefficients, PDLP can continue without end | Returns an error: use a different method |
 | With Papilo presolve, some dual values of an LP can be NaN or infinite | Returns an error: use a different presolve |
 | A variable that is two times in a constraint stops the program ([#2482](https://github.com/NVIDIA/cuopt/issues/2482)) | Adds the coefficients together |
 | A solve changes a problem that has semi-continuous variables | Solves a copy |
