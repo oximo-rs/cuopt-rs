@@ -665,9 +665,7 @@ unsafe extern "C" fn get_string(
         (*settings.cast::<MockSettings>())
             .strings
             .get(CStr::from_ptr(name).to_str().unwrap())
-    };
-    let Some(value) = value else {
-        return 1;
+            .map_or("", String::as_str)
     };
     let n = value.len().min(capacity as usize - 1);
 
@@ -1714,6 +1712,47 @@ fn quadratic_constraints_and_cones_have_no_duals() {
     assert!(solution.dual().is_ok());
     assert!(solution.constraint_dual(row).is_ok());
     assert!(solution.reduced_costs().is_ok());
+}
+
+#[test]
+fn cuopt_does_not_write_files_that_describe_the_opposite_minimization() {
+    let context = context();
+    let mut problem = maximization(Variable::continuous())
+        .0
+        .compile(&context)
+        .unwrap();
+    for file in [
+        sys::CUOPT_USER_PROBLEM_FILE,
+        sys::CUOPT_PRESOLVE_FILE,
+        sys::CUOPT_SOLUTION_FILE,
+    ] {
+        let mut options = SolverOptions::new();
+        options
+            .set(parameters::Parameter::new(file), "out".to_string())
+            .unwrap();
+
+        options
+            .set(parameters::PRESOLVE, Presolve::Automatic)
+            .unwrap();
+
+        let solves = || CONTROL.with(|c| c.borrow().solves);
+        let before = solves();
+        let error = problem
+            .solve_with_snapshot(&options, SnapshotOptions::ALL)
+            .unwrap_err();
+        let name = file.to_str().unwrap();
+
+        assert!(error.to_string().contains(name), "{error}");
+        assert_eq!(solves(), before);
+
+        // Without the duals or without presolve, cuOpt solves the initial problem.
+        problem.solve(&options).unwrap();
+        options.set(parameters::PRESOLVE, Presolve::Off).unwrap();
+        problem
+            .solve_with_snapshot(&options, SnapshotOptions::ALL)
+            .unwrap();
+        assert_eq!(last_solved_problem().sense, sys::CUOPT_MAXIMIZE);
+    }
 }
 
 #[test]
