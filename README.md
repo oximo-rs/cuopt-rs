@@ -1,14 +1,11 @@
 # cuopt-rs
 
+[![crates.io version](https://img.shields.io/crates/v/cuopt-rs?logo=rust&color=E05D44)](https://crates.io/crates/cuopt-rs)
+[![docs.rs](https://docs.rs/cuopt-rs/badge.svg)](https://docs.rs/cuopt-rs)
 [![CI](https://img.shields.io/github/actions/workflow/status/oximo-rs/cuopt-rs/ci.yml?branch=main&label=CI&logo=github)](https://github.com/oximo-rs/cuopt-rs/actions/workflows/ci.yml)
 [![cuOpt 26.10](https://img.shields.io/badge/cuOpt-26.10-76B900?logo=nvidia)](https://docs.nvidia.com/cuopt/user-guide/latest/index.html)
 [![Rust 1.88 or later](https://img.shields.io/badge/rust-1.88%2B-E05D44?logo=rust)](https://www.rust-lang.org)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
-
-<!-- Add these badges after the publication on crates.io:
-[![crates.io version](https://img.shields.io/crates/v/cuopt-rs?logo=rust&color=E05D44)](https://crates.io/crates/cuopt-rs)
-[![docs.rs](https://docs.rs/cuopt-rs/badge.svg)](https://docs.rs/cuopt-rs)
--->
 
 Safe Rust bindings for [NVIDIA cuOpt](https://github.com/NVIDIA/cuopt), a GPU-accelerated optimization engine (QP, QCQP, LP, MILP, SOCP).
 
@@ -70,7 +67,7 @@ export LD_LIBRARY_PATH="$CUOPT_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 ```toml
 [dependencies]
-cuopt-rs = { git = "https://github.com/oximo-rs/cuopt-rs" }
+cuopt-rs = "1.0"
 ```
 
 ### Load the library at run time
@@ -79,7 +76,7 @@ With the feature `runtime-loading`, you can build a program on a computer that d
 
 ```toml
 [dependencies]
-cuopt-rs = { git = "https://github.com/oximo-rs/cuopt-rs", default-features = false, features = ["runtime-loading"] }
+cuopt-rs = { version = "1.0", default-features = false, features = ["runtime-loading"] }
 ```
 
 ```rust,ignore
