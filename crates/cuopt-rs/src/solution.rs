@@ -215,6 +215,8 @@ pub struct MipStatistics {
 /// ([NVIDIA/cuopt#2146](https://github.com/NVIDIA/cuopt/issues/2146)). If you request one of them,
 /// this crate gives cuOpt a copy of the problem that minimizes the opposite objective. The results
 /// have the signs of the maximization, but the objective in the cuOpt log has the opposite sign.
+/// In this condition, the solve returns an error if `user_problem_file`, `presolve_file` or
+/// `solution_file` is set, because cuOpt would write the copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SnapshotOptions {
     pub primal: bool,
