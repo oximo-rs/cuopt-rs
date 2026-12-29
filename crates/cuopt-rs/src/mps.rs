@@ -65,6 +65,7 @@ pub(crate) fn write(
     Ok(())
 }
 
+// TODO(NVIDIA/cuopt#2396): remove this function.
 fn repair_quadratic_names(
     text: &str,
     linear_rows: usize,
@@ -153,7 +154,8 @@ fn repair_quadratic_names(
 /// Replaces the bounds of the semi-continuous variables. `SC` is the type of the upper bound.
 ///
 /// cuOpt 26.10 writes these variables as continuous variables, which cannot be 0 if the lower bound
-/// is more than 0. Issue: https://github.com/NVIDIA/cuopt/issues/2492
+/// is more than 0.
+// TODO(NVIDIA/cuopt#2492): remove this function.
 fn repair_semicontinuous_bounds(text: &str, variables: &[(String, Bounds)]) -> Result<String> {
     let names: HashSet<_> = variables.iter().map(|(name, _)| name.as_str()).collect();
     let mut repaired = String::with_capacity(text.len());
