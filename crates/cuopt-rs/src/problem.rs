@@ -218,8 +218,12 @@ impl Problem {
     pub(crate) fn has_quadratic(&self) -> Result<bool> {
         Ok(
             self.integer_attribute(ProblemIntAttribute::HasQuadraticObjective)? != 0
-                || self.integer_attribute(ProblemIntAttribute::HasQuadraticConstraints)? != 0,
+                || self.has_quadratic_constraints()?,
         )
+    }
+
+    fn has_quadratic_constraints(&self) -> Result<bool> {
+        Ok(self.integer_attribute(ProblemIntAttribute::HasQuadraticConstraints)? != 0)
     }
 
     pub fn objective_sense(&self) -> Result<ObjectiveSense> {
@@ -564,6 +568,7 @@ impl Problem {
         let constraints = self.num_constraints()?;
         let is_mip = self.is_mip()?;
         let has_quadratic = self.has_quadratic()?;
+        let has_quadratic_constraints = self.has_quadratic_constraints()?;
 
         // cuOpt 26.10 gives incorrect dual values and reduced costs if it presolves a maximization
         // LP: its postsolve expects the signs of a minimization. Thus, solve the opposite
@@ -606,6 +611,7 @@ impl Problem {
                     constraints,
                     is_mip,
                     has_quadratic,
+                    has_quadratic_constraints,
                 };
                 let solution_code = solution.error_status()?;
                 if code != sys::CUOPT_SUCCESS || solution_code != sys::CUOPT_SUCCESS {
