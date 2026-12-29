@@ -16,6 +16,7 @@ pub(crate) struct NativeSolution {
     pub(crate) constraints: usize,
     pub(crate) is_mip: bool,
     pub(crate) has_quadratic: bool,
+    pub(crate) has_quadratic_constraints: bool,
 }
 impl NativeSolution {
     pub fn termination_status(&self) -> Result<TerminationStatus> {
@@ -342,6 +343,7 @@ pub struct Solution {
     mip: Option<MipStatistics>,
     mapping: Option<Arc<CompilationMap>>,
     is_mip: bool,
+    has_quadratic_constraints: bool,
     requested: SnapshotOptions,
 }
 impl NativeSolution {
@@ -381,13 +383,17 @@ impl NativeSolution {
             None
         };
 
-        let dual = if options.dual && vectors_safe {
+        // cuOpt 26.10 fills the duals and the reduced costs with NaN if there are quadratic
+        // constraints.
+        let duals_exist = vectors_safe && !self.has_quadratic_constraints;
+
+        let dual = if options.dual && duals_exist {
             self.dual()?
         } else {
             None
         };
 
-        let reduced_costs = if options.reduced_costs && vectors_safe {
+        let reduced_costs = if options.reduced_costs && duals_exist {
             self.reduced_costs()?
         } else {
             None
@@ -471,6 +477,7 @@ impl NativeSolution {
             mip,
             mapping,
             is_mip: self.is_mip,
+            has_quadratic_constraints: self.has_quadratic_constraints,
             requested: options,
         })
     }
@@ -517,8 +524,9 @@ impl Solution {
 
     /// The dual value of each constraint, in native row order.
     ///
-    /// Returns [`Error::Unavailable`] if the problem is a MIP, if the solve did not request the
-    /// duals (refer to [`SnapshotOptions`]), or if cuOpt gave no duals.
+    /// Returns [`Error::Unavailable`] if the problem is a MIP, if it has quadratic constraints or
+    /// cones, if the solve did not request the duals (refer to [`SnapshotOptions`]), or if cuOpt
+    /// gave no duals.
     pub fn dual(&self) -> Result<&[f64]> {
         self.lp_values(self.dual.as_deref(), self.requested.dual, "duals")
     }
@@ -543,6 +551,8 @@ impl Solution {
         values.ok_or_else(|| {
             Error::Unavailable(if self.is_mip {
                 format!("a problem with integer or semi-continuous variables has no {name}")
+            } else if self.has_quadratic_constraints {
+                format!("cuOpt gives no {name} for a problem with quadratic constraints or cones")
             } else if !requested {
                 format!("the solve did not request the {name}: use `SnapshotOptions::ALL`")
             } else {
@@ -667,10 +677,9 @@ impl Solution {
     }
 
     /// Row dual for a builder constraint.
-    /// Scalar quadratic-row duals are not conic dual vectors.
     ///
     /// Returns [`Error::Unavailable`] in the same conditions as [`Self::dual`], and if the value is
-    /// not finite: cuOpt 26.10 gives NaN if the problem has quadratic constraints.
+    /// not finite.
     pub fn constraint_dual(&self, constraint: ConstraintId) -> Result<f64> {
         let row = self.native_row(constraint)?;
         let value = self.dual()?.get(row).copied();

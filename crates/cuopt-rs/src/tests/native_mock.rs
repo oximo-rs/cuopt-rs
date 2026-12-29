@@ -84,6 +84,7 @@ struct MockProblem {
     types: Vec<c_char>,
     is_mip: bool,
     has_quadratic: bool,
+    quadratic_rows: usize,
 }
 
 struct MockSolution {
@@ -188,6 +189,7 @@ unsafe extern "C" fn create_problem(
             is_mip: types.contains(&sys::CUOPT_INTEGER),
             types,
             has_quadratic: false,
+            quadratic_rows: 0,
         }))
         .cast();
     }
@@ -218,14 +220,13 @@ unsafe extern "C" fn int_attribute(
     let problem = unsafe { &*problem.cast::<MockProblem>() };
     let value = match selector {
         sys::CUOPT_ATTR_NUM_VARIABLES => problem.variables as i32,
-        sys::CUOPT_ATTR_NUM_CONSTRAINTS | sys::CUOPT_ATTR_NUM_LINEAR_CONSTRAINTS => {
-            problem.rows as i32
-        }
+        sys::CUOPT_ATTR_NUM_CONSTRAINTS => (problem.rows + problem.quadratic_rows) as i32,
+        sys::CUOPT_ATTR_NUM_LINEAR_CONSTRAINTS => problem.rows as i32,
         sys::CUOPT_ATTR_NUM_NONZEROS => problem.values.len() as i32,
         sys::CUOPT_ATTR_OBJECTIVE_SENSE => problem.sense,
         sys::CUOPT_ATTR_IS_MIP => i32::from(problem.is_mip),
         sys::CUOPT_ATTR_HAS_QUADRATIC_OBJECTIVE => i32::from(problem.has_quadratic),
-        sys::CUOPT_ATTR_HAS_QUADRATIC_CONSTRAINTS => 0,
+        sys::CUOPT_ATTR_HAS_QUADRATIC_CONSTRAINTS => i32::from(problem.quadratic_rows > 0),
         _ => return 1,
     };
 
@@ -415,7 +416,7 @@ unsafe extern "C" fn solve(
     unsafe {
         *out = Box::into_raw(Box::new(MockSolution {
             variables: problem.variables,
-            rows: problem.rows,
+            rows: problem.rows + problem.quadratic_rows,
             termination,
         }))
         .cast();
@@ -697,6 +698,25 @@ unsafe extern "C" fn set_quadratic(
     })
 }
 
+unsafe extern "C" fn add_quadratic_constraint(
+    problem: sys::cuOptOptimizationProblem,
+    _entries: i32,
+    _rows: *const i32,
+    _columns: *const i32,
+    _values: *const f64,
+    _linear_entries: i32,
+    _linear_indices: *const i32,
+    _linear_values: *const f64,
+    _sense: c_char,
+    _rhs: f64,
+) -> i32 {
+    // SAFETY: the setter receives a live exclusively borrowed mock problem.
+    unsafe {
+        (*problem.cast::<MockProblem>()).quadratic_rows += 1;
+    }
+    0
+}
+
 pub(crate) fn fail_quadratic() {
     CONTROL.with(|c| c.borrow_mut().quadratic_error = true);
 }
@@ -710,6 +730,7 @@ fn table() -> sys::Api {
     api.cuOptDestroySolverSettings = destroy_settings;
     api.cuOptCreateRangedProblem = create_problem;
     api.cuOptSetQuadraticObjective = set_quadratic;
+    api.cuOptAddQuadraticConstraint = add_quadratic_constraint;
     api.cuOptDestroyProblem = destroy_problem;
     api.cuOptGetProblemIntAttribute = int_attribute;
     api.cuOptGetProblemFloatAttribute = float_attribute;
@@ -1610,6 +1631,57 @@ fn missing_duals_give_the_reason() {
         reason(Variable::continuous(), SnapshotOptions::ALL),
         "result not available: cuOpt gave no duals, and the status is NumericalError"
     );
+}
+
+#[test]
+fn quadratic_constraints_and_cones_have_no_duals() {
+    let context = context();
+    let solve = |edit: fn(&mut Model, VariableId)| {
+        let (mut model, x) = model();
+        let row = model.add_constraint(x.leq(3.0)).unwrap();
+        edit(&mut model, x);
+        let mut problem = model.compile(&context).unwrap();
+        let solution = problem
+            .solve_with_snapshot(&SolverOptions::new(), SnapshotOptions::ALL)
+            .unwrap();
+        assert_eq!(solution.termination_status(), TerminationStatus::Optimal);
+        assert!(solution.feasible_primal().is_some());
+        (solution, row)
+    };
+    let constraint = |model: &mut Model, x: VariableId| {
+        model.add_constraint((x * x).leq(4.0)).unwrap();
+    };
+    let cone = |model: &mut Model, x: VariableId| {
+        model.add_second_order_cone([1.0], x).unwrap();
+    };
+    for edit in [constraint, cone] {
+        let (solution, row) = solve(edit);
+        let reason = |name| {
+            format!(
+                "result not available: cuOpt gives no {name} for a problem with quadratic \
+                 constraints or cones"
+            )
+        };
+        let error = solution.dual().unwrap_err();
+        assert!(matches!(error, Error::Unavailable(_)));
+        assert_eq!(error.to_string(), reason("duals"));
+        let error = solution.constraint_dual(row).unwrap_err();
+        assert_eq!(error.to_string(), reason("duals"));
+        let error = solution.reduced_costs().unwrap_err();
+        assert_eq!(error.to_string(), reason("reduced costs"));
+    }
+    CONTROL.with(|c| {
+        assert_eq!(
+            (c.borrow().dual_reads, c.borrow().reduced_cost_reads),
+            (0, 0)
+        )
+    });
+
+    // A problem that has only a quadratic objective has duals.
+    let (solution, row) = solve(|model, x| model.minimize(x * x).unwrap());
+    assert!(solution.dual().is_ok());
+    assert!(solution.constraint_dual(row).is_ok());
+    assert!(solution.reduced_costs().is_ok());
 }
 
 #[test]
