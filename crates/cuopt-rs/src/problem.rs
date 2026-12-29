@@ -580,6 +580,21 @@ impl Problem {
             && self.objective_sense()? == ObjectiveSense::Maximize
             && settings.integer(parameters::PRESOLVE.name())? != Presolve::Off.raw()
         {
+            // cuOpt writes these files during the solve. They would describe the copy: the signs
+            // are opposite, and there are no names.
+            for file in [
+                sys::CUOPT_USER_PROBLEM_FILE,
+                sys::CUOPT_PRESOLVE_FILE,
+                sys::CUOPT_SOLUTION_FILE,
+            ] {
+                if !settings.string(file)?.is_empty() {
+                    return Err(invalid(format!(
+                        "cuOpt cannot write {file:?} for a maximization LP with presolve and dual \
+                         values: use `Presolve::Off`, or do not request the dual values"
+                    )));
+                }
+            }
+
             let solution = self
                 .opposite_minimization()?
                 .solve_native(settings, snapshot)?;
