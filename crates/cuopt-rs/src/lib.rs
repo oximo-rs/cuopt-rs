@@ -115,20 +115,36 @@
 //! | The reduced costs | [`Solution::reduced_costs`], then `costs[x.index()]` |
 //! | The gap and the bound of a MIP | [`Solution::mip_gap`] and [`Solution::solution_bound`] |
 //!
-//! For the dual values and the reduced costs, the error tells why there is no value. The other values
-//! are an `Option`: they are `None` if cuOpt did not calculate them.
-//!
 //! By default, a solve copies only the values of the variables. For the dual values and the reduced
 //! costs, use [`Problem::solve_with_snapshot`] with [`SnapshotOptions::ALL`]. A problem with integer
 //! variables has no dual values.
 //!
-//! [`Solution::feasible_primal`] is `None` if there is no feasible solution. If an LP stops at a
-//! limit, [`Solution::iterate_value`] can give the last value of a variable, but this value can be
-//! infeasible.
+//! ```no_run
+//! # use cuopt_rs::{
+//! #     ConstraintId, Problem, Result, SnapshotOptions, SolverOptions, TerminationStatus, VariableId,
+//! # };
+//! # fn example(
+//! #     problem: &mut Problem, options: SolverOptions, x: VariableId, capacity: ConstraintId,
+//! # ) -> Result<()> {
+//! let solution = problem.solve_with_snapshot(&options, SnapshotOptions::ALL)?;
 //!
-//! If the status of a quadratic problem is not `Optimal`, you cannot read the values of the
-//! variables, the dual values or the reduced costs. In this condition, cuOpt 26.10 can write more
-//! values than there are variables.
+//! match solution.termination_status() {
+//!     TerminationStatus::Optimal => {
+//!         // For a problem with integer variables, these lines return an error.
+//!         println!("dual value: {}", solution.constraint_dual(capacity)?);
+//!         println!("reduced cost: {}", solution.reduced_costs()?[x.index()]);
+//!     }
+//!     TerminationStatus::Infeasible => println!("no solution obeys all the constraints"),
+//!     status => println!("the solver stopped: {status:?}"),
+//! }
+//!
+//! // The status can also be `FeasibleFound`, if a MIP stops at a limit.
+//! if let Some(point) = solution.feasible_primal() {
+//!     println!("x = {}, objective = {:?}", point.value(x)?, solution.objective_value());
+//! }
+//! # Ok(())
+//! # }
+//! ```
 //!
 //! # Options, starting points and callbacks
 //!
